@@ -31,7 +31,7 @@ onMount(() => {
 </script>
 
 <App theme={appState.theme} safeAreas>
-  <Page class="pb-safe-24">
+  <Page class="pb-safe-24 md:pb-28">
 
     <!-- Global Drop-down Notification Banner (iOS-like Push Card) -->
     <Notification
@@ -85,29 +85,31 @@ onMount(() => {
 
     {#if !appState.user}
       <!-- 未登录状态：只展示登录注册面板，不显示导航栏与功能卡片 -->
-      <div class="max-w-md mx-auto mt-6">
+      <div class="w-full max-w-md mx-auto mt-6 px-2 md:mt-10">
         <AuthTab {appState} />
       </div>
     {:else}
       <!-- 已登录状态：正常显示各 Tab 与底部导航 -->
-      {#if appState.currentTab === 'subscribe'}
-        <DeviceTab {appState} />
-      {/if}
+      <main class="w-full max-w-3xl mx-auto md:px-4 md:pt-4">
+        {#if appState.currentTab === 'subscribe'}
+          <DeviceTab {appState} />
+        {/if}
 
-      {#if appState.currentTab === 'history'}
-        <HistoryTab {appState} />
-      {/if}
+        {#if appState.currentTab === 'history'}
+          <HistoryTab {appState} />
+        {/if}
 
-      {#if appState.currentTab === 'send'}
-        <SendTab {appState} />
-      {/if}
+        {#if appState.currentTab === 'send'}
+          <SendTab {appState} />
+        {/if}
 
-      {#if appState.currentTab === 'settings'}
-        <SettingsTab {appState} />
-      {/if}
+        {#if appState.currentTab === 'settings'}
+          <SettingsTab {appState} />
+        {/if}
+      </main>
 
       <!-- ================= NATIVE TABBAR (Bottom Navigation) ================= -->
-      <Tabbar labels={true} icons={true} class="left-0 bottom-0 fixed">
+      <Tabbar labels={true} icons={true} class="left-0 bottom-0 fixed w-full">
         <ToolbarPane>
           <!-- 1. TAB: SUBSCRIBE -->
           <TabbarLink

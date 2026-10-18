@@ -4,6 +4,15 @@ import type { AuthEnv } from '../types';
 
 const factory = createFactory<AuthEnv>();
 
+function generateInvitationCode(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+
+  const chars = Array.from(bytes, (byte) => alphabet[byte % alphabet.length]);
+  return `INV-${chars.slice(0, 4).join('')}-${chars.slice(4).join('')}`;
+}
+
 export const createInvitation = factory.createHandlers(async (c) => {
   const user = c.var.user;
   if (user.role !== 'admin') {
@@ -11,8 +20,7 @@ export const createInvitation = factory.createHandlers(async (c) => {
   }
 
   const { db } = getDb(c.env.DB);
-  const genSeg = () => Math.random().toString(36).substring(2, 6).toUpperCase();
-  const code = `INV-${genSeg()}-${genSeg()}`;
+  const code = generateInvitationCode();
   const createdAt = Math.floor(Date.now() / 1000);
 
   await db

@@ -1,6 +1,7 @@
 <script lang="ts">
 import { Check, Key, Trash2 } from '@lucide/svelte';
 import {
+  Badge,
   Block,
   BlockFooter,
   BlockTitle,
@@ -69,6 +70,24 @@ function copyInvitationCode(code: string) {
   </Button>
 </Block>
 
+{#if appState.user?.role !== 'admin'}
+  <BlockTitle>隐私声明</BlockTitle>
+  <List strong inset>
+    <ListItem title="信任管理员模型">
+      {#snippet after()}
+        <Badge class="bg-amber-500/10 border border-amber-500/20 text-amber-500 text-[9px] px-1.5">
+          隐私
+        </Badge>
+      {/snippet}
+      {#snippet text()}
+        <span class="text-amber-500 text-sm leading-relaxed">
+          本实例由管理员运营。使用本服务代表您信任管理员：推送正文不会默认保存到数据库，但管理员仍可能通过服务端运行日志、代码修改或运维访问看到通知内容、设备订阅信息、主题和发送时间等元数据。如需完全隐私，建议自行部署专属实例。
+        </span>
+      {/snippet}
+    </ListItem>
+  </List>
+{/if}
+
 <!-- ================= 1.5. API TOKEN MANAGEMENT ================= -->
 <BlockTitle>API Token 管理</BlockTitle>
 <Block>
@@ -133,8 +152,21 @@ function copyInvitationCode(code: string) {
 <!-- ================= 2. INVITATION CODE CONSOLE (ADMIN ONLY) ================= -->
 {#if appState.user?.role === 'admin'}
   <BlockTitle>邀请码管理 (管理员)</BlockTitle>
-  <Block class="space-y-3">
-    <p class="text-sm text-slate-400">生成一次性邀请码，分发给朋友注册，支持撤销。</p>
+  <List strong inset>
+    <ListItem title="邀请使用说明">
+      {#snippet after()}
+        <Badge class="bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 text-[9px] px-1.5">
+          邀请
+        </Badge>
+      {/snippet}
+      {#snippet text()}
+        <span class="text-slate-400 text-sm leading-relaxed">
+          生成一次性邀请码，分发给信任您运营此实例的朋友注册，支持撤销。普通用户注册与设置页会展示隐私声明，并建议完全隐私需求自行部署。
+        </span>
+      {/snippet}
+    </ListItem>
+  </List>
+  <Block>
     <Button rounded outline onclick={() => appState.generateInvitationCode()}>
       生成新注册邀请码
     </Button>

@@ -32,6 +32,13 @@ export const registerUser = factory.createHandlers(
   async (c) => {
     const { db } = getDb(c.env.DB);
     const { username, password, code, turnstileToken } = c.req.valid('json') as any;
+    const jwtSecret = c.env.JWT_SECRET;
+    if (!jwtSecret) {
+      return c.json(
+        { code: 'server_misconfiguration' as const, msg: 'Server misconfiguration' },
+        500,
+      );
+    }
 
     const ip = c.req.header('CF-Connecting-IP');
     const isHuman = await verifyTurnstile(turnstileToken, c.env.TURNSTILE_SECRET_KEY, ip);
@@ -109,14 +116,6 @@ export const registerUser = factory.createHandlers(
     }
 
     await batch(c.env.DB, queries);
-
-    const jwtSecret = c.env.JWT_SECRET;
-    if (!jwtSecret) {
-      return c.json(
-        { code: 'server_misconfiguration' as const, msg: 'Server misconfiguration' },
-        500,
-      );
-    }
 
     const tokens = await issueTokenPair({ id: userId, username, role }, jwtSecret);
 

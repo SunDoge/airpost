@@ -5,13 +5,13 @@ import { getDb } from '../db';
 import type { AuthEnv, UserInfo } from '../types';
 
 export async function getAuthorizedUser(c: Context<AuthEnv>): Promise<UserInfo | null> {
-  // 获取 Token 的三种方式
+  // 获取 Token：优先标准 Authorization header，保留 X-Token 兼容旧集成。
   let token: string | null = null;
   const authHeader = c.req.header('Authorization');
   if (authHeader?.startsWith('Bearer ')) {
     token = authHeader.substring(7);
   } else {
-    token = c.req.header('X-Token') || c.req.query('token') || null;
+    token = c.req.header('X-Token') || null;
   }
 
   if (!token) {
@@ -67,10 +67,18 @@ export async function getAuthorizedUser(c: Context<AuthEnv>): Promise<UserInfo |
       return null;
     }
     const payload = await verify(token, jwtSecret, 'HS256');
+    if (
+      payload.is_refresh_token ||
+      typeof payload.id !== 'string' ||
+      typeof payload.username !== 'string' ||
+      typeof payload.role !== 'string'
+    ) {
+      return null;
+    }
     return {
-      id: payload.id as string,
-      username: payload.username as string,
-      role: payload.role as string,
+      id: payload.id,
+      username: payload.username,
+      role: payload.role,
     };
   } catch (_err) {
     return null;

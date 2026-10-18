@@ -1,18 +1,21 @@
 <script lang="ts">
 import { loginSchema, registerSchema } from '@webpush-worker/shared';
 import {
+  Badge,
   Block,
   BlockTitle,
   Button,
   Card,
   List,
   ListInput,
+  ListItem,
   Segmented,
   SegmentedButton,
 } from 'konsta/svelte';
 import { onMount } from 'svelte';
 import { safeParse } from 'valibot';
-import { client, unwrap, type WebPushState } from '../webpush-state.svelte';
+import { getSetupStatus } from '../api/auth';
+import type { WebPushState } from '../webpush-state.svelte';
 
 interface Props {
   appState: WebPushState;
@@ -90,7 +93,7 @@ $effect(() => {
 
 onMount(async () => {
   try {
-    const result = await unwrap(client.api.auth['setup-status'].$get());
+    const result = await getSetupStatus();
     if (result.code === 'ok') {
       hasUsers = result.data.hasUsers;
       appState.turnstileSiteKey = result.data.turnstileSiteKey;
@@ -201,6 +204,23 @@ async function handleAuth() {
       <Block strong class="text-indigo-400 text-[11px] text-center rounded-xl">
         💡 系统未检测到活跃账户。作为首位注册者，您将直接被设立为系统管理员，<b>无需邀请码</b>。
       </Block>
+    {/if}
+
+    {#if !isLoginMode && hasUsers}
+      <List nested class="my-0!">
+        <ListItem title="信任管理员模型">
+          {#snippet after()}
+            <Badge class="bg-amber-500/10 border border-amber-500/20 text-amber-500 text-[9px] px-1.5">
+              隐私
+            </Badge>
+          {/snippet}
+          {#snippet text()}
+            <span class="text-amber-500 text-[11px] leading-relaxed">
+              本实例由管理员运营。注册并使用代表您信任管理员：推送正文不会默认保存到数据库，但管理员仍可能通过服务端运行日志、代码修改或运维访问看到通知内容、设备订阅信息、主题和发送时间等元数据。如需完全隐私，建议自行部署专属实例。
+            </span>
+          {/snippet}
+        </ListItem>
+      </List>
     {/if}
 
     <!-- Turnstile Widget Container -->
