@@ -33,3 +33,21 @@ pnpm dev
 ```
 
 Requirements: Node.js 26 and pnpm 12.
+
+The development tools are managed with [mise](https://mise.jdx.dev/). Install
+them and enable the Conventional Commits hook once after cloning:
+
+```bash
+mise install
+mise run setup
+```
+
+Create commits with Cocogitto:
+
+```bash
+cog commit feat "add notification history" history
+cog commit fix "remove expired messages lazily" history
+```
+
+The equivalent native Git format is `type(scope): description`. Run
+`mise run commit:check` to validate the latest commit message.

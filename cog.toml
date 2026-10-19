@@ -1,0 +1,19 @@
+ignore_merge_commits = true
+
+[commit_types]
+feat = { changelog_title = "Features" }
+fix = { changelog_title = "Bug Fixes" }
+perf = { changelog_title = "Performance" }
+refactor = { changelog_title = "Refactoring" }
+style = { changelog_title = "UI and Styling" }
+docs = { changelog_title = "Documentation" }
+test = { changelog_title = "Tests" }
+build = { changelog_title = "Build" }
+ci = { changelog_title = "CI" }
+chore = { changelog_title = "Maintenance" }
+revert = { changelog_title = "Reverts" }
+
+[git_hooks.commit-msg]
+script = """#!/bin/sh
+exec cog verify --file "$1"
+"""
