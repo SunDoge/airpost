@@ -2,12 +2,11 @@
 import { Check, Key, Trash2 } from '@lucide/svelte';
 import {
   Badge,
-  Block,
   BlockFooter,
   BlockTitle,
   Button,
-  Card,
   List,
+  ListButton,
   ListInput,
   ListItem,
 } from 'konsta/svelte';
@@ -63,12 +62,11 @@ function copyInvitationCode(code: string) {
     title={`当前已登录: ${appState.user?.username}`}
     after={appState.user?.role === 'admin' ? '管理员' : '普通用户'}
   />
+  <ListButton
+    onclick={() => appState.logout()}
+    colors={{ textIos: 'text-red-500', textMaterial: 'text-red-500' }}
+  >退出当前登录</ListButton>
 </List>
-<Block>
-  <Button rounded outline onclick={() => appState.logout()} colors={{ textIos: 'text-red-500', textMaterial: 'text-red-500', outlineBorderIos: 'border-red-500', outlineBorderMaterial: 'border-red-500' }}>
-    退出当前登录
-  </Button>
-</Block>
 
 {#if appState.user?.role !== 'admin'}
   <BlockTitle>隐私声明</BlockTitle>
@@ -90,12 +88,9 @@ function copyInvitationCode(code: string) {
 
 <!-- ================= 1.5. API TOKEN MANAGEMENT ================= -->
 <BlockTitle>API Token 管理</BlockTitle>
-<Block>
-  <p class="text-sm text-slate-400">用于外部终端 CURL、集成脚本或 Webhook 中替代密码进行接口鉴权，短小且可随时撤销。</p>
-</Block>
-
-{#if appState.apiTokensList.length > 0}
-  <List strong inset>
+<List strong inset>
+  <ListItem title="外部集成凭证" text="用于终端、自动化脚本或 Webhook，可随时撤销。" />
+  {#if appState.apiTokensList.length > 0}
     {#each appState.apiTokensList as tok}
       <ListItem
         title={tok.name}
@@ -112,27 +107,22 @@ function copyInvitationCode(code: string) {
         {/snippet}
       </ListItem>
     {/each}
-  </List>
-{:else}
-  <Block strong outline inset class="text-center">暂无活动的 API Token</Block>
-{/if}
+  {:else}
+    <ListItem title="暂无 API Token" text="创建后即可从外部服务发送通知。" />
+  {/if}
+</List>
 
 {#if generatedToken}
   <!-- New token one-time display -->
-  <Card outline>
-    <Block class="space-y-2">
-      <p class="text-xs font-bold text-indigo-400">⚠️ 请复制您的新 API Token（仅显示一次，离开此页将无法查看）：</p>
-      <pre class="p-2.5 bg-slate-950 border border-slate-800 rounded-lg overflow-x-auto text-2xs font-mono text-emerald-400 whitespace-pre-wrap break-all max-h-36 select-all">{generatedToken}</pre>
-      <div class="flex gap-2">
-        <Button small inline rounded outline onclick={copyToken}>
-          {isCopied ? '已复制！' : '复制 Token'}
-        </Button>
-        <Button small inline rounded outline onclick={() => { generatedToken = ''; newTokenName = ''; }} colors={{ textIos: 'text-slate-400', textMaterial: 'text-slate-400', outlineBorderIos: 'border-slate-800', outlineBorderMaterial: 'border-slate-800' }}>
-          完成
-        </Button>
-      </div>
-    </Block>
-  </Card>
+  <List strong inset>
+    <ListItem title="新 Token 仅显示一次" text="请立即复制并保存在安全的位置。">
+      {#snippet footer()}
+        <pre class="mt-3 max-h-36 overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-slate-950 p-3 font-mono text-xs text-emerald-400 select-all">{generatedToken}</pre>
+      {/snippet}
+    </ListItem>
+    <ListButton onclick={copyToken}>{isCopied ? '已复制' : '复制 Token'}</ListButton>
+    <ListButton onclick={() => { generatedToken = ''; newTokenName = ''; }}>完成</ListButton>
+  </List>
 {:else}
   <List strong inset>
     <ListInput
@@ -143,10 +133,8 @@ function copyInvitationCode(code: string) {
       clearButton={newTokenName.length > 0}
       onClear={() => newTokenName = ''}
     />
+    <ListButton onclick={handleCreateToken}>新增 Token</ListButton>
   </List>
-  <Block>
-    <Button rounded outline onclick={handleCreateToken}>新增 Token</Button>
-  </Block>
 {/if}
 
 <!-- ================= 2. INVITATION CODE CONSOLE (ADMIN ONLY) ================= -->
@@ -165,12 +153,8 @@ function copyInvitationCode(code: string) {
         </span>
       {/snippet}
     </ListItem>
+    <ListButton onclick={() => appState.generateInvitationCode()}>生成新注册邀请码</ListButton>
   </List>
-  <Block>
-    <Button rounded outline onclick={() => appState.generateInvitationCode()}>
-      生成新注册邀请码
-    </Button>
-  </Block>
 
   {#if appState.invitationCodesList.length > 0}
     <List strong inset>
@@ -220,7 +204,9 @@ function copyInvitationCode(code: string) {
       {/each}
     </List>
   {:else}
-    <Block strong outline inset class="text-center">暂无邀请码记录</Block>
+    <List strong inset>
+      <ListItem title="暂无邀请码" text="需要添加受信任成员时再生成。" />
+    </List>
   {/if}
 {/if}
 

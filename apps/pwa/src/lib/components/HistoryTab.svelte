@@ -1,6 +1,16 @@
 <script lang="ts">
 import { AlertCircle, AlertTriangle, Bell, ExternalLink, HelpCircle, Info } from '@lucide/svelte';
-import { Badge, Block, BlockTitle, List, ListInput, ListItem } from 'konsta/svelte';
+import {
+  Badge,
+  Block,
+  BlockTitle,
+  Icon,
+  List,
+  ListButton,
+  ListInput,
+  ListItem,
+  Searchbar,
+} from 'konsta/svelte';
 import { formatDate, getPriorityBadge } from '../utils';
 import type { WebPushState } from '../webpush-state.svelte';
 
@@ -79,14 +89,14 @@ function getPriorityIcon(prio: number) {
 <BlockTitle>消息历史 (近 50 条，云端保留 30 天)</BlockTitle>
 
 <!-- Filter Console -->
-<List strong inset class="mb-4!">
-  <ListInput
-    type="text"
-    placeholder="搜索标题、正文或标签..."
+<Block class="mb-3!">
+  <Searchbar
+    placeholder="搜索标题、正文或标签"
     bind:value={searchQuery}
-    clearButton
     onClear={() => (searchQuery = '')}
   />
+</Block>
+<List strong inset>
   <ListInput
     label="订阅主题 (Topic)"
     type="select"
@@ -112,9 +122,17 @@ function getPriorityIcon(prio: number) {
 </List>
 
 {#if filteredHistory.length === 0}
-  <Block strong outline inset class="text-center">
-    没有找到符合筛选条件的历史记录。
-  </Block>
+  <List strong inset>
+    <ListItem
+      title={appState.historyList.length === 0 ? '暂无消息历史' : '没有匹配的消息'}
+      text={appState.historyList.length === 0 ? '发送通知后，最近 30 天的记录会显示在这里。' : '请尝试调整搜索内容或筛选条件。'}
+    />
+    {#if appState.historyList.length > 0}
+      <ListButton onclick={() => { searchQuery = ''; selectedTopic = 'all'; selectedPriority = 'all'; }}>
+        清除筛选条件
+      </ListButton>
+    {/if}
+  </List>
 {:else}
   <List strong inset>
     {#each filteredHistory as msg}
@@ -131,9 +149,9 @@ function getPriorityIcon(prio: number) {
       >
         <!-- Icon / Media on the left -->
         {#snippet media()}
-          <div class="p-2 rounded-xl {prioMeta.bg} {prioMeta.color} flex items-center justify-center mr-1">
+          <Icon class="{prioMeta.bg} {prioMeta.color}">
             <IconComponent size="18" />
-          </div>
+          </Icon>
         {/snippet}
 
         <!-- Header: topic badge + timestamp -->

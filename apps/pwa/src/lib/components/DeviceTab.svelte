@@ -3,12 +3,11 @@ import { createTopicSchema } from '@webpush-worker/shared';
 import { Pencil, Trash2 } from '@lucide/svelte';
 import {
   Badge,
-  Block,
   BlockTitle,
   Button,
-  Card,
   Checkbox,
   List,
+  ListButton,
   ListInput,
   ListItem,
 } from 'konsta/svelte';
@@ -27,6 +26,16 @@ let newTopicName = $state('');
 let topicTouched = $state(false);
 let editingDeviceId = $state<string | null>(null);
 let editingDeviceName = $state('');
+
+const deviceStatus = $derived.by(() => {
+  if (appState.isRegisteredOnServer) {
+    return { title: '推送已就绪', text: '此浏览器已注册，可以接收通知。', badge: '已启用' };
+  }
+  if (appState.subscriptionJson) {
+    return { title: '等待同步', text: '本地授权已完成，请绑定到当前账户。', badge: '未同步' };
+  }
+  return { title: '尚未启用', text: '注册此浏览器后即可接收推送。', badge: '未注册' };
+});
 
 const topicValidation = $derived(safeParse(createTopicSchema, { name: newTopicName.trim() }));
 const topicError = $derived(
@@ -53,62 +62,31 @@ async function handleCreateTopic() {
 
 <!-- ================= 1. LOCAL DEVICE STATUS ================= -->
 <BlockTitle>本机推送控制台</BlockTitle>
-<Card outline>
-  <Block class="space-y-4">
-    <!-- Pulsing Status Dot + Description -->
-    <div class="flex items-center gap-3">
-      <div class="relative flex h-3 w-3 shrink-0">
-        {#if appState.isRegisteredOnServer}
-          <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-          <span class="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
-        {:else if appState.subscriptionJson}
-          <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
-          <span class="relative inline-flex rounded-full h-3 w-3 bg-amber-500"></span>
-        {:else}
-          <span class="relative inline-flex rounded-full h-3 w-3 bg-slate-500"></span>
-        {/if}
-      </div>
-      <div>
-        {#if appState.isRegisteredOnServer}
-          <p class="text-emerald-500 font-semibold text-sm">推送已就绪</p>
-          <p class="text-xs text-slate-400 mt-0.5">此浏览器已注册并可成功接收通知。</p>
-        {:else if appState.subscriptionJson}
-          <p class="text-amber-500 font-semibold text-sm">已配对，未同步云端</p>
-          <p class="text-xs text-slate-400 mt-0.5">本地已生成凭证，请点击下方按钮绑定到服务器。</p>
-        {:else}
-          <p class="text-slate-400 font-semibold text-sm">未启用推送服务</p>
-          <p class="text-xs text-slate-400 mt-0.5">此浏览器尚未在云端注册通知授权。</p>
-        {/if}
-      </div>
-    </div>
-
-    <!-- Metadata -->
-    <List nested class="my-0!">
-      <ListItem title="通知授权状态 (Permission)" after={appState.permission.toUpperCase()} />
-      <ListItem title="运行设备" after={appState.deviceName} />
-      <ListItem title="已订阅主题" after={appState.selectedTopics.length > 0 ? appState.selectedTopics.join(', ') : '无'} />
-    </List>
-
-    <!-- Action Button -->
-    {#if appState.isRegisteredOnServer}
-      <Button large rounded outline onclick={() => appState.unsubscribeDevice()} colors={{ textIos: 'text-red-500', textMaterial: 'text-red-500', outlineBorderIos: 'border-red-500', outlineBorderMaterial: 'border-red-500' }}>
-        注销此设备
-      </Button>
-    {:else}
-      <Button large rounded onclick={() => appState.subscribeDevice()}>
-        注册并允许推送
-      </Button>
-    {/if}
-  </Block>
-</Card>
+<List strong inset>
+  <ListItem title={deviceStatus.title} text={deviceStatus.text}>
+    {#snippet after()}
+      <Badge>{deviceStatus.badge}</Badge>
+    {/snippet}
+  </ListItem>
+  <ListItem title="通知权限" after={appState.permission.toUpperCase()} />
+  <ListItem title="设备名称" after={appState.deviceName} />
+  <ListItem title="订阅主题" after={appState.selectedTopics.length > 0 ? appState.selectedTopics.join(', ') : '无'} />
+  {#if appState.isRegisteredOnServer}
+    <ListButton
+      onclick={() => appState.unsubscribeDevice()}
+      colors={{ textIos: 'text-red-500', textMaterial: 'text-red-500' }}
+    >注销此设备</ListButton>
+  {:else}
+    <ListButton onclick={() => appState.subscribeDevice()}>注册并允许推送</ListButton>
+  {/if}
+</List>
 
 <!-- ================= 2. TOPICS SUBSCRIPTION & MANAGEMENT ================= -->
-<BlockTitle>主题订阅与管理 (Topics)</BlockTitle>
-<Card outline>
+<BlockTitle>主题订阅</BlockTitle>
+<List strong inset>
   {#if appState.userTopics.length > 0}
-    <List nested class="my-0!">
-      {#each appState.userTopics as topic}
-        <ListItem title={topic.name}>
+    {#each appState.userTopics as topic}
+      <ListItem title={topic.name}>
           {#snippet media()}
             <Checkbox
               checked={appState.selectedTopics.includes(topic.name)}
@@ -136,54 +114,42 @@ async function handleCreateTopic() {
                 </Badge>
               {:else}
                 <Button
-                  small inline rounded outline
+                  small
+                  clear
                   onclick={() => appState.deleteTopic(topic.name)}
-                  colors={{ textIos: 'text-red-500', textMaterial: 'text-red-500', outlineBorderIos: 'border-red-500', outlineBorderMaterial: 'border-red-500' }}
-                  class="h-6 px-2 text-xs"
+                  colors={{ textIos: 'text-red-500', textMaterial: 'text-red-500' }}
                 >
                   删除
                 </Button>
               {/if}
             </div>
           {/snippet}
-        </ListItem>
-      {/each}
-    </List>
+      </ListItem>
+    {/each}
   {:else}
-    <Block strong outline inset class="text-center my-0!">
-      暂无推送主题
-    </Block>
+    <ListItem title="暂无推送主题" text="创建一个主题后即可分类发送通知。" />
   {/if}
-
-  <hr class="border-slate-100 dark:border-slate-800 my-0" />
-
-  <List nested class="my-0!">
-    <ListInput
-      label="新建推送主题"
-      type="text"
-      placeholder="如 home-assistant"
-      bind:value={newTopicName}
-      error={topicError ?? undefined}
-      info="仅允许字母、数字、下划线和中划线"
-      clearButton={newTopicName.length > 0}
-      onClear={() => { newTopicName = ''; topicTouched = false; }}
-      oninput={() => { topicTouched = true; }}
-      onkeydown={(e) => { if (e.key === 'Enter') handleCreateTopic(); }}
-    />
-  </List>
-  <Block class="my-0! pt-3! pb-4!">
-    <Button rounded class="w-full" onclick={handleCreateTopic}>
-      添加主题
-    </Button>
-  </Block>
-</Card>
+  <ListInput
+    label="新建主题"
+    type="text"
+    placeholder="如 home-assistant"
+    bind:value={newTopicName}
+    error={topicError ?? undefined}
+    info="仅允许字母、数字、下划线和中划线"
+    clearButton={newTopicName.length > 0}
+    onClear={() => { newTopicName = ''; topicTouched = false; }}
+    oninput={() => { topicTouched = true; }}
+    onkeydown={(e) => { if (e.key === 'Enter') handleCreateTopic(); }}
+  />
+  <ListButton onclick={handleCreateTopic}>添加主题</ListButton>
+</List>
 
 <!-- ================= 3. PAIRED DEVICES LIST ================= -->
 <BlockTitle>云端已配对设备 ({appState.devicesList.length})</BlockTitle>
 {#if appState.devicesList.length === 0}
-  <Block strong outline inset class="text-center">
-    暂无云端注册设备，配置管理密钥后将自动拉取
-  </Block>
+  <List strong inset>
+    <ListItem title="暂无已配对设备" text="注册当前浏览器后，它会显示在这里。" />
+  </List>
 {:else}
   <List strong inset>
     {#each appState.devicesList as dev}

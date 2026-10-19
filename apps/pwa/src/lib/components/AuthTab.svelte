@@ -5,10 +5,10 @@ import {
   Block,
   BlockTitle,
   Button,
-  Card,
   List,
   ListInput,
   ListItem,
+  Preloader,
   Segmented,
   SegmentedButton,
 } from 'konsta/svelte';
@@ -29,6 +29,7 @@ let authPassword = $state('');
 let authInvitationCode = $state('');
 let isLoginMode = $state(true); // true = login, false = register
 let submitted = $state(false); // 首次提交后才显示错误
+let isSubmitting = $state(false);
 
 const authValidation = $derived(
   isLoginMode
@@ -112,37 +113,42 @@ function resetTurnstile() {
 
 async function handleAuth() {
   submitted = true;
-  if (!authValidation.success) return;
+  if (!authValidation.success || isSubmitting) return;
 
-  if (isLoginMode) {
-    const res = await appState.login(authUsername, authPassword, turnstileToken);
-    if (res.success) {
-      authUsername = '';
-      authPassword = '';
-      submitted = false;
+  isSubmitting = true;
+  try {
+    if (isLoginMode) {
+      const res = await appState.login(authUsername, authPassword, turnstileToken);
+      if (res.success) {
+        authUsername = '';
+        authPassword = '';
+        submitted = false;
+      } else {
+        resetTurnstile();
+      }
     } else {
-      resetTurnstile();
+      if (hasUsers && !authInvitationCode.trim()) {
+        appState.showDialog('提示', '⚠️ 请输入注册邀请码！');
+        return;
+      }
+      const res = await appState.register(
+        authUsername,
+        authPassword,
+        authInvitationCode,
+        turnstileToken,
+      );
+      if (res.success) {
+        authUsername = '';
+        authPassword = '';
+        authInvitationCode = '';
+        submitted = false;
+        hasUsers = true;
+      } else {
+        resetTurnstile();
+      }
     }
-  } else {
-    if (hasUsers && !authInvitationCode.trim()) {
-      appState.showDialog('提示', '⚠️ 请输入注册邀请码！');
-      return;
-    }
-    const res = await appState.register(
-      authUsername,
-      authPassword,
-      authInvitationCode,
-      turnstileToken,
-    );
-    if (res.success) {
-      authUsername = '';
-      authPassword = '';
-      authInvitationCode = '';
-      submitted = false;
-      hasUsers = true;
-    } else {
-      resetTurnstile();
-    }
+  } finally {
+    isSubmitting = false;
   }
 }
 </script>
@@ -163,51 +169,55 @@ async function handleAuth() {
 
 <!-- ================= AUTH PANEL ================= -->
 <BlockTitle>用户注册与登录</BlockTitle>
-<Card outline>
-  <Block class="space-y-4">
-    <Segmented strong rounded>
-      <SegmentedButton active={isLoginMode} onclick={() => { isLoginMode = true; submitted = false; }}>
-        用户登录
-      </SegmentedButton>
-      <SegmentedButton active={!isLoginMode} onclick={() => { isLoginMode = false; submitted = false; }}>
-        注册账户
-      </SegmentedButton>
-    </Segmented>
+<Block class="mb-3!">
+  <Segmented strong rounded>
+    <SegmentedButton active={isLoginMode} onclick={() => { isLoginMode = true; submitted = false; }}>
+      登录
+    </SegmentedButton>
+    <SegmentedButton active={!isLoginMode} onclick={() => { isLoginMode = false; submitted = false; }}>
+      注册
+    </SegmentedButton>
+  </Segmented>
+</Block>
 
-    <List nested>
-      <ListInput
-        label="用户名"
-        type="text"
-        placeholder="请输入用户名"
-        bind:value={authUsername}
-        error={fieldError('username') ?? undefined}
-      />
-      <ListInput
-        label="密码"
-        type="password"
-        placeholder="请输入密码"
-        bind:value={authPassword}
-        error={fieldError('password') ?? undefined}
-      />
-      {#if !isLoginMode && hasUsers}
-        <ListInput
-          label="邀请码 (必填)"
-          type="text"
-          placeholder="请输入管理员分配的邀请码"
-          bind:value={authInvitationCode}
-        />
-      {/if}
-    </List>
+<List strong inset>
+  <ListInput
+    label="用户名"
+    type="text"
+    autocomplete="username"
+    placeholder="请输入用户名"
+    bind:value={authUsername}
+    error={fieldError('username') ?? undefined}
+  />
+  <ListInput
+    label="密码"
+    type="password"
+    autocomplete={isLoginMode ? 'current-password' : 'new-password'}
+    placeholder="请输入密码"
+    bind:value={authPassword}
+    error={fieldError('password') ?? undefined}
+  />
+  {#if !isLoginMode && hasUsers}
+    <ListInput
+      label="邀请码"
+      type="text"
+      placeholder="管理员提供的一次性邀请码"
+      bind:value={authInvitationCode}
+    />
+  {/if}
+</List>
 
     <!-- First-user admin notice (no invitation code required) -->
     {#if !isLoginMode && !hasUsers}
-      <Block strong class="text-indigo-400 text-[11px] text-center rounded-xl">
-        💡 系统未检测到活跃账户。作为首位注册者，您将直接被设立为系统管理员，<b>无需邀请码</b>。
-      </Block>
+  <List strong inset>
+    <ListItem title="初始化实例" text="首位注册者将成为管理员，无需邀请码。">
+      {#snippet after()}<Badge>管理员</Badge>{/snippet}
+    </ListItem>
+  </List>
     {/if}
 
     {#if !isLoginMode && hasUsers}
-      <List nested class="my-0!">
+      <List strong inset>
         <ListItem title="信任管理员模型">
           {#snippet after()}
             <Badge class="bg-amber-500/10 border border-amber-500/20 text-amber-500 text-[9px] px-1.5">
@@ -225,13 +235,14 @@ async function handleAuth() {
 
     <!-- Turnstile Widget Container -->
     {#if appState.turnstileSiteKey}
-      <div class="my-4 flex justify-center">
+      <Block class="flex justify-center">
         <div bind:this={turnstileContainer}></div>
-      </div>
+      </Block>
     {/if}
 
-    <Button large rounded onclick={handleAuth}>
-      {isLoginMode ? '立即登录' : '立即注册'}
+  <Block>
+    <Button large rounded onclick={handleAuth} disabled={isSubmitting} aria-busy={isSubmitting}>
+      {#if isSubmitting}<Preloader class="mr-2" />{/if}
+      {isLoginMode ? '登录' : '创建账户'}
     </Button>
   </Block>
-</Card>

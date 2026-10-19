@@ -1,10 +1,11 @@
 <script lang="ts">
-import { History, RefreshCw, Send, Settings, Smartphone } from '@lucide/svelte';
+import { Bell, History, RefreshCw, Send, Settings, Smartphone } from '@lucide/svelte';
 import {
   App,
   Button,
   Dialog,
   DialogButton,
+  Icon,
   Navbar,
   Notification,
   Page,
@@ -43,9 +44,7 @@ onMount(() => {
       class="fixed top-4 left-1/2 -translate-x-1/2 w-[92%] max-w-md z-50 shadow-2xl rounded-xl border border-slate-800/40"
     >
       {#snippet icon()}
-        <div class="w-5 h-5 flex items-center justify-center bg-indigo-600 text-white rounded text-2xs font-bold">
-          WP
-        </div>
+        <Icon><Bell class="h-5 w-5" /></Icon>
       {/snippet}
     </Notification>
 
@@ -76,7 +75,7 @@ onMount(() => {
     >
       {#snippet right()}
         {#if appState.user}
-          <Button clear onclick={() => appState.refreshData()}>
+          <Button clear onclick={() => appState.refreshData()} aria-label="刷新数据">
             <RefreshCw class="w-5 h-5" />
           </Button>
         {/if}

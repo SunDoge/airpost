@@ -4,10 +4,11 @@ import {
   Block,
   BlockTitle,
   Button,
-  Card,
   List,
+  ListButton,
   ListInput,
   ListItem,
+  Preloader,
   Range,
 } from 'konsta/svelte';
 import { getPriorityBadge } from '../utils';
@@ -114,28 +115,35 @@ let curlCommand = $derived.by(() => {
 </List>
 
 <Block>
-  <Button large rounded onclick={() => appState.triggerPush()} disabled={appState.isSending || !appState.sendBody}>
-    {appState.isSending ? '发送中...' : '立即发送'}
+  <Button large rounded onclick={() => appState.triggerPush()} disabled={appState.isSending || !appState.sendBody} aria-busy={appState.isSending}>
+    {#if appState.isSending}<Preloader class="mr-2" />{/if}
+    立即发送
   </Button>
 </Block>
 
 <!-- Status Result -->
 {#if appState.sendStatus.message}
-  <Block strong inset class={`text-sm ${appState.sendStatus.success ? 'text-emerald-500' : 'text-red-500'}`}>
-    {appState.sendStatus.message}
-  </Block>
+  <List strong inset>
+    <ListItem
+      title={appState.sendStatus.success ? '推送已提交' : '推送失败'}
+      text={appState.sendStatus.message}
+    >
+      {#snippet after()}
+        <Badge>{appState.sendStatus.success ? '成功' : '失败'}</Badge>
+      {/snippet}
+    </ListItem>
+  </List>
 {/if}
 
 <!-- ================= CURL INTEGRATION PREVIEW ================= -->
 <BlockTitle>CURL 命令行集成</BlockTitle>
-<Card outline>
-  <Block class="space-y-3">
-    <p class="text-sm text-slate-400">
-      您可以在服务端脚本、定时任务或 CI/CD 中直接粘贴执行以下实时生成的 <code>curl</code> 推送命令：
-    </p>
-    <pre class="p-3 bg-slate-900/60 border border-slate-800 rounded-lg overflow-x-auto text-xs font-mono text-emerald-400 whitespace-pre-wrap break-all max-h-56 select-all">{curlCommand}</pre>
-    <Button small rounded outline onclick={() => copyText(curlCommand)}>
-      {isCopied ? '已复制！' : '复制命令'}
-    </Button>
-  </Block>
-</Card>
+<List strong inset>
+  <ListItem title="命令预览" text="适用于终端、定时任务和 CI/CD。">
+    {#snippet footer()}
+      <pre class="mt-3 overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-slate-950 p-3 font-mono text-xs text-emerald-400 select-all">{curlCommand}</pre>
+    {/snippet}
+  </ListItem>
+  <ListButton onclick={() => copyText(curlCommand)}>
+    {isCopied ? '已复制' : '复制命令'}
+  </ListButton>
+</List>
