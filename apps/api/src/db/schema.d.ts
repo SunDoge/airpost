@@ -54,6 +54,19 @@ export interface InvitationCodes {
   used_by: string | null;
 }
 
+export interface NotificationHistory {
+  body: string;
+  created_at: number;
+  expires_at: number;
+  id: string;
+  priority: Generated<number>;
+  tags: Generated<string>;
+  title: Generated<string>;
+  topic: string;
+  url: Generated<string>;
+  user_id: string;
+}
+
 export interface Users {
   created_at: Generated<number>;
   id: string;
@@ -75,6 +88,7 @@ export interface DB {
   device_topics: DeviceTopics;
   devices: Devices;
   invitation_codes: InvitationCodes;
+  notification_history: NotificationHistory;
   user_topics: UserTopics;
   users: Users;
 }

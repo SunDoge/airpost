@@ -3,6 +3,7 @@
 import { Hono } from 'hono';
 // Import all handlers
 import * as deviceHandler from './handlers/device';
+import * as historyHandler from './handlers/history';
 import * as invitationsHandler from './handlers/invitations';
 import * as pushHandler from './handlers/push';
 import * as sessionHandler from './handlers/session';
@@ -53,6 +54,10 @@ const deviceRouter = new Hono<AuthEnv>()
 // Push routes (Private)
 const pushRouter = new Hono<AuthEnv>().use(authMiddleware).post('/:topic', ...pushHandler.sendPush);
 
+const historyRouter = new Hono<AuthEnv>()
+  .use(authMiddleware)
+  .get('/', ...historyHandler.listHistory);
+
 // Topic routes (Private)
 const topicsRouter = new Hono<AuthEnv>()
   .use(authMiddleware)
@@ -65,6 +70,7 @@ const routes = app
   .route('/api/auth', sessionRouter)
   .route('/api/auth', authRouter)
   .route('/api/devices', deviceRouter)
+  .route('/api/history', historyRouter)
   .route('/api/push', pushRouter)
   .route('/api/topics', topicsRouter);
 

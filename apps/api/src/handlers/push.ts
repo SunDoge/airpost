@@ -9,6 +9,7 @@ import type { AuthEnv } from '../types';
 import { loadVapidKeys, priorityToUrgency } from '../utils/vapid';
 
 const factory = createFactory<AuthEnv>();
+const HISTORY_RETENTION_SECONDS = 30 * 24 * 60 * 60;
 
 // 异步后台推送通知函数，不阻塞 HTTP 响应
 async function sendNotificationsInBackground(
@@ -95,6 +96,22 @@ export const sendPush = factory.createHandlers(sValidator('json', sendSchema), a
     .select(['devices.id', 'devices.name', 'devices.endpoint', 'devices.subscription'])
     .where('devices.user_id', '=', user.id)
     .where('device_topics.topic', '=', topic)
+    .execute();
+
+  await db
+    .insertInto('notification_history')
+    .values({
+      id: notificationId,
+      user_id: user.id,
+      topic,
+      title,
+      body: bodyText,
+      url,
+      priority,
+      tags,
+      created_at: createdAt,
+      expires_at: createdAt + HISTORY_RETENTION_SECONDS,
+    })
     .execute();
 
   const pushPayload = JSON.stringify({

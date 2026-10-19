@@ -2,13 +2,14 @@ import { match } from 'ts-pattern';
 import * as authApi from './api/auth';
 import { setTokenRefreshHandler } from './api/client';
 import * as deviceApi from './api/devices';
+import * as historyApi from './api/history';
 import * as invitationApi from './api/invitations';
 import * as pushApi from './api/push';
 import * as tokenApi from './api/tokens';
 import * as topicApi from './api/topics';
 import * as vapidApi from './api/vapid';
 import { getDefaultDeviceName } from './device-info';
-import { loadRecentNotifications, saveSentNotification } from './history-store';
+import { loadRecentNotifications, replaceNotifications } from './history-store';
 import { decodeUserFromToken } from './utils/jwt';
 import { urlBase64ToUint8Array } from './utils/push';
 import { getSWRegistration } from './utils/service-worker';
@@ -196,7 +197,7 @@ export class WebPushState {
 
   async refreshData() {
     await this.fetchDevices();
-    await this.loadHistoryFromDexie();
+    await this.fetchHistory();
     if (this.user) {
       await this.fetchApiTokens();
       await this.fetchTopics();
@@ -425,6 +426,19 @@ export class WebPushState {
     }
   }
 
+  async fetchHistory() {
+    if (!this.authToken) return;
+    try {
+      const result = await historyApi.listHistory(this.authToken);
+      if (result.code === 'ok') {
+        await replaceNotifications(result.data || []);
+        this.historyList = result.data || [];
+      }
+    } catch (err) {
+      console.error('获取消息历史失败:', err);
+    }
+  }
+
   async triggerPush() {
     if (!this.sendBody) return;
 
@@ -446,24 +460,11 @@ export class WebPushState {
           message: `🚀 已向 ${result.data.sent} 台设备发起推送。`,
         };
 
-        // Save the sent notification locally in Dexie IndexedDB
-        const sentId = result.data.id || crypto.randomUUID();
-        await saveSentNotification({
-          id: sentId,
-          title: this.sendTitle,
-          body: this.sendBody,
-          url: this.sendUrl,
-          priority: this.sendPriority,
-          tags: this.sendTags,
-          topic: this.sendTopic,
-          created_at: Math.floor(Date.now() / 1000),
-        }).catch((err) => console.error('Failed to save sent notification to Dexie:', err));
-
         this.sendTitle = '';
         this.sendBody = '';
         this.sendUrl = '';
         this.sendTags = '';
-        await this.loadHistoryFromDexie();
+        await this.fetchHistory();
       } else {
         this.sendStatus = { success: false, message: `❌ 发送失败: ${result.msg}` };
       }

@@ -76,7 +76,7 @@ function getPriorityIcon(prio: number) {
 }
 </script>
 
-<BlockTitle>消息历史 (近 50 条)</BlockTitle>
+<BlockTitle>消息历史 (近 50 条，云端保留 30 天)</BlockTitle>
 
 <!-- Filter Console -->
 <List strong inset class="mb-4!">
