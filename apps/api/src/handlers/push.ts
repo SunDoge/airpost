@@ -10,6 +10,12 @@ import { loadVapidKeys, priorityToUrgency } from '../utils/vapid';
 
 const factory = createFactory<AuthEnv>();
 const HISTORY_RETENTION_SECONDS = 30 * 24 * 60 * 60;
+// RFC 8291: 推送 body 密文 ≤ 4096 字节，aes128gcm 外层封装占 36 字节
+const PUSH_PAYLOAD_MAX_BYTES = 4096 - 36;
+
+function utf8Length(text: string): number {
+  return new TextEncoder().encode(text).length;
+}
 
 // 异步后台推送通知函数，不阻塞 HTTP 响应
 async function sendNotificationsInBackground(
@@ -123,6 +129,33 @@ export const sendPush = factory.createHandlers(sValidator('json', sendSchema), a
 
     const recipientMap = new Map(recipients.map((r) => [r.device_id, r]));
 
+    // 先构建每设备 payload 并做 4KB 预检，超限在入库前明确拒绝
+    const pushPayloads = new Map<string, string>();
+    for (const device of targetDevices) {
+      const recipient = recipientMap.get(device.id);
+      if (!recipient) continue;
+      pushPayloads.set(
+        device.id,
+        JSON.stringify({
+          id: notificationId,
+          encrypted: true,
+          topic,
+          priority,
+          tags,
+          created_at: createdAt,
+          epk,
+          iv: recipient.iv,
+          ct: recipient.ct,
+        }),
+      );
+    }
+    if ([...pushPayloads.values()].some((p) => utf8Length(p) > PUSH_PAYLOAD_MAX_BYTES)) {
+      return c.json(
+        { code: 'payload_too_large' as const, msg: 'Push payload exceeds the 4KB Web Push limit' },
+        400,
+      );
+    }
+
     const envelope = JSON.stringify({
       v: 1,
       alg: 'ecdh-p256+hkdf-sha256+aes-256-gcm+deflate',
@@ -154,21 +187,7 @@ export const sendPush = factory.createHandlers(sValidator('json', sendSchema), a
         db,
         pushableDevices,
         keys,
-        (device) => {
-          const recipient = recipientMap.get(device.id);
-          if (!recipient) return null;
-          return JSON.stringify({
-            id: notificationId,
-            encrypted: true,
-            topic,
-            priority,
-            tags,
-            created_at: createdAt,
-            epk,
-            iv: recipient.iv,
-            ct: recipient.ct,
-          });
-        },
+        (device) => pushPayloads.get(device.id) ?? null,
         priority,
       ),
     );
@@ -187,6 +206,23 @@ export const sendPush = factory.createHandlers(sValidator('json', sendSchema), a
   }
   const url = body.url || '';
 
+  const pushPayload = JSON.stringify({
+    id: notificationId,
+    title,
+    body: bodyText,
+    url,
+    priority,
+    tags,
+    topic,
+    created_at: createdAt,
+  });
+  if (utf8Length(pushPayload) > PUSH_PAYLOAD_MAX_BYTES) {
+    return c.json(
+      { code: 'payload_too_large' as const, msg: 'Push payload exceeds the 4KB Web Push limit' },
+      400,
+    );
+  }
+
   await db
     .insertInto('notification_history')
     .values({
@@ -202,17 +238,6 @@ export const sendPush = factory.createHandlers(sValidator('json', sendSchema), a
       expires_at: createdAt + HISTORY_RETENTION_SECONDS,
     })
     .execute();
-
-  const pushPayload = JSON.stringify({
-    id: notificationId,
-    title,
-    body: bodyText,
-    url,
-    priority,
-    tags,
-    topic,
-    created_at: createdAt,
-  });
 
   // 推送在后台执行，不阻塞响应
   c.executionCtx.waitUntil(
