@@ -5,6 +5,12 @@ export const subscribeSchema = v.object({
   endpoint: v.string('endpoint must be a string'),
   subscription: v.any(),
   topics: v.string(),
+  // E2EE 身份公钥（EC P-256 JWK JSON 字符串），用于端到端加密推送
+  e2eePublicKey: v.optional(v.pipe(v.string(), v.maxLength(1024))),
+});
+
+export const listDevicesQuerySchema = v.object({
+  topic: v.optional(v.string()),
 });
 
 export const renameDeviceSchema = v.object({
