@@ -36,6 +36,7 @@
   "dependencies": {
     "@lucide/svelte": "^1.23.0",
     "@webpush-worker/api": "workspace:*",
+    "@webpush-worker/sdk": "workspace:*",
     "@webpush-worker/shared": "workspace:*",
     "dexie": "^4.4.4",
     "hono": "^4.12.27",
