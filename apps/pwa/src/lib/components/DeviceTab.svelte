@@ -1,6 +1,6 @@
 <script lang="ts">
-import { createTopicSchema } from '@webpush-worker/shared';
 import { Pencil, Trash2 } from '@lucide/svelte';
+import { createTopicSchema } from '@webpush-worker/shared';
 import {
   Badge,
   BlockTitle,
@@ -160,6 +160,9 @@ async function handleCreateTopic() {
       >
         {#snippet after()}
           <div class="flex items-center gap-1">
+            {#if dev.e2ee_public_key}
+              <Badge colors={{ bg: 'bg-emerald-500/10 text-emerald-400' }} class="text-2xs border border-emerald-500/20" title="已生成端到端加密密钥">🔒 E2EE</Badge>
+            {/if}
             {#if isSelf}<span class="text-xs text-slate-400">本机</span>{/if}
             <Button small clear aria-label="重命名设备" onclick={() => { editingDeviceId = dev.id; editingDeviceName = dev.name; }}><Pencil size="16" /></Button>
             <Button small clear aria-label="删除设备" onclick={() => appState.deleteRemoteDevice(dev.id)} colors={{ textIos: 'text-red-500', textMaterial: 'text-red-500' }}><Trash2 size="16" /></Button>

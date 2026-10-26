@@ -160,6 +160,11 @@ function getPriorityIcon(prio: number) {
             <Badge class="bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 font-mono text-[9px] px-1">
               #{msg.topic}
             </Badge>
+            {#if msg.encrypted}
+              <Badge class="bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 font-mono text-[9px] px-1" title="端到端加密，此设备无法解密">
+                🔒 加密
+              </Badge>
+            {/if}
             <span class="text-[9px] text-slate-500 font-mono">{formatDate(msg.created_at)}</span>
           </div>
         {/snippet}

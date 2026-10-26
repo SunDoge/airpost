@@ -10,6 +10,7 @@ import {
   ListItem,
   Preloader,
   Range,
+  Toggle,
 } from 'konsta/svelte';
 import { getPriorityBadge } from '../utils';
 import type { WebPushState } from '../webpush-state.svelte';
@@ -112,6 +113,28 @@ let curlCommand = $derived.by(() => {
       </div>
     {/snippet}
   </ListItem>
+
+  <!-- E2EE toggle -->
+  <ListItem title="端到端加密 (E2EE)">
+    {#snippet after()}
+      <Toggle
+        checked={appState.sendEncrypted}
+        onchange={(e) => {
+          const input = e.currentTarget as unknown as HTMLInputElement;
+          appState.sendEncrypted = input.checked;
+        }}
+      />
+    {/snippet}
+    {#snippet footer()}
+      <div class="text-[10px] text-slate-500 mt-1">
+        {#if appState.sendEncrypted}
+          🔐 标题、正文和链接将在本机加密，服务器只存密文。仅订阅该主题且已生成加密密钥的设备能收到。
+        {:else}
+          服务器可见推送内容。开启后内容将在本机加密（ECDH + AES-256-GCM），仅持有密钥的设备可解密。
+        {/if}
+      </div>
+    {/snippet}
+  </ListItem>
 </List>
 
 <Block>
@@ -136,9 +159,16 @@ let curlCommand = $derived.by(() => {
 {/if}
 
 <!-- ================= CURL INTEGRATION PREVIEW ================= -->
+{#if appState.sendEncrypted}
+  <Block class="text-xs text-slate-500">
+    🔐 E2EE 模式下推送内容由本机加密，无法用 curl 直接发送。外部集成请使用
+    <code class="font-mono">@webpush-worker/sdk</code> 的
+    <code class="font-mono">sendEncrypted()</code>。
+  </Block>
+{/if}
 <BlockTitle>CURL 命令行集成</BlockTitle>
 <List strong inset>
-  <ListItem title="命令预览" text="适用于终端、定时任务和 CI/CD。">
+  <ListItem title="命令预览" text="适用于终端、定时任务和 CI/CD。注意：curl 命令为明文推送。">
     {#snippet footer()}
       <pre class="mt-3 overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-slate-950 p-3 font-mono text-xs text-emerald-400 select-all">{curlCommand}</pre>
     {/snippet}
