@@ -16,11 +16,15 @@ async function sendNotificationsInBackground(
   db: Database,
   targetDevices: Array<{ id: string; name: string; endpoint: string; subscription: string }>,
   keys: any,
-  pushPayload: string,
+  // 每设备一份 payload（加密推送时各不相同），返回 string 表示跳过该设备
+  buildPayload: (device: { id: string }) => string | null,
   priority: number,
 ): Promise<void> {
   const results = await Promise.allSettled(
     targetDevices.map(async (device) => {
+      const pushPayload = buildPayload(device);
+      if (pushPayload === null) return;
+
       const sub = JSON.parse(device.subscription);
 
       const {
@@ -79,9 +83,6 @@ export const sendPush = factory.createHandlers(sValidator('json', sendSchema), a
   }
   const body = c.req.valid('json') as any;
 
-  const title = body.title || '';
-  const bodyText = body.body;
-  const url = body.url || '';
   const priority = Number(body.priority) || 3;
   const tags = body.tags || '';
 
@@ -97,6 +98,94 @@ export const sendPush = factory.createHandlers(sValidator('json', sendSchema), a
     .where('devices.user_id', '=', user.id)
     .where('device_topics.topic', '=', topic)
     .execute();
+
+  // ===== E2EE 加密推送：服务端只见密文，只做归属校验、入库与透传 =====
+  if (body.encrypted === true) {
+    const epk = body.epk;
+    const recipients: Array<{ device_id: string; iv: string; ct: string }> = body.recipients || [];
+
+    if (!epk || recipients.length === 0) {
+      return c.json(
+        { code: 'invalid_params' as const, msg: 'Encrypted push requires epk and recipients' },
+        400,
+      );
+    }
+    // 拒绝同请求中携带明文字段，防止发送端误把内容泄露给服务器
+    if (body.title || body.body || body.url) {
+      return c.json(
+        {
+          code: 'invalid_params' as const,
+          msg: 'Plaintext fields (title/body/url) are not allowed in an encrypted push',
+        },
+        400,
+      );
+    }
+
+    const recipientMap = new Map(recipients.map((r) => [r.device_id, r]));
+
+    const envelope = JSON.stringify({
+      v: 1,
+      alg: 'ecdh-p256+hkdf-sha256+aes-256-gcm+deflate',
+      epk,
+      recipients,
+    });
+
+    await db
+      .insertInto('notification_history')
+      .values({
+        id: notificationId,
+        user_id: user.id,
+        topic,
+        title: '',
+        body: envelope,
+        url: '',
+        priority,
+        tags,
+        encrypted: 1,
+        created_at: createdAt,
+        expires_at: createdAt + HISTORY_RETENTION_SECONDS,
+      })
+      .execute();
+
+    const pushableDevices = targetDevices.filter((d) => recipientMap.has(d.id));
+
+    c.executionCtx.waitUntil(
+      sendNotificationsInBackground(
+        db,
+        pushableDevices,
+        keys,
+        (device) => {
+          const recipient = recipientMap.get(device.id);
+          if (!recipient) return null;
+          return JSON.stringify({
+            id: notificationId,
+            encrypted: true,
+            topic,
+            priority,
+            tags,
+            created_at: createdAt,
+            epk,
+            iv: recipient.iv,
+            ct: recipient.ct,
+          });
+        },
+        priority,
+      ),
+    );
+
+    return c.json({
+      code: 'ok' as const,
+      data: { id: notificationId, sent: pushableDevices.length },
+    });
+  }
+
+  // ===== 明文推送（原有逻辑） =====
+  const title = body.title || '';
+  const bodyText = body.body;
+  if (!bodyText) {
+    return c.json({ code: 'invalid_params' as const, msg: 'body is required' }, 400);
+  }
+  const url = body.url || '';
 
   await db
     .insertInto('notification_history')
@@ -127,7 +216,7 @@ export const sendPush = factory.createHandlers(sValidator('json', sendSchema), a
 
   // 推送在后台执行，不阻塞响应
   c.executionCtx.waitUntil(
-    sendNotificationsInBackground(db, targetDevices, keys, pushPayload, priority),
+    sendNotificationsInBackground(db, targetDevices, keys, () => pushPayload, priority),
   );
 
   return c.json({ code: 'ok' as const, data: { id: notificationId, sent: targetDevices.length } });

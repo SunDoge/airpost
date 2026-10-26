@@ -15,7 +15,7 @@ export const listHistory = factory.createHandlers(async (c) => {
 
   const history = await db
     .selectFrom('notification_history')
-    .select(['id', 'topic', 'title', 'body', 'url', 'priority', 'tags', 'created_at'])
+    .select(['id', 'topic', 'title', 'body', 'url', 'priority', 'tags', 'encrypted', 'created_at'])
     .where('user_id', '=', c.var.user.id)
     .where('expires_at', '>', now)
     .orderBy('created_at', 'desc')
