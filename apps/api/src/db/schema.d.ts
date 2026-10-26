@@ -32,6 +32,7 @@ export interface D1Migrations {
 
 export interface Devices {
   created_at: Generated<number>;
+  e2ee_public_key: string | null;
   endpoint: string;
   id: string;
   last_seen_at: Generated<number>;
@@ -57,6 +58,7 @@ export interface InvitationCodes {
 export interface NotificationHistory {
   body: string;
   created_at: number;
+  encrypted: Generated<number>;
   expires_at: number;
   id: string;
   priority: Generated<number>;
