@@ -8,7 +8,7 @@ A lightweight, self-hosted Web Push service with a PWA console.
 
 ## Screenshots
 
-Device management, push messages, notification history, and account settings. Captured from the running app with a local demo account; history entries are sample data.
+Device management, push messages, notification history, and account settings in the Svelte 5 and shadcn-svelte console. Screenshots use simulated API responses.
 
 | Devices & topics | Send a push message |
 | --- | --- |

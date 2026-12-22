@@ -18,15 +18,15 @@
     "@tsconfig/svelte": "^5.0.5",
     "@types/node": "^26.4.1",
     "@vite-pwa/assets-generator": "^1.0.2",
+    "kysely": "^0.29.2",
     "svelte": "^5.39.9",
     "svelte-check": "^4.3.2",
     "tailwindcss": "^4.3.2",
     "typescript": "~5.9.3",
-    "kysely": "^0.29.2",
     "valibot": "^1.4.2",
-    "webpush-webcrypto": "^1.0.5",
     "vite": "^8.2.2",
     "vite-plugin-pwa": "^1.1.0",
+    "webpush-webcrypto": "^1.0.5",
     "workbox-core": "^7.4.0",
     "workbox-precaching": "^7.4.0",
     "workbox-routing": "^7.4.0",
@@ -34,13 +34,17 @@
     "workbox-window": "^7.4.0"
   },
   "dependencies": {
-    "@lucide/svelte": "^1.23.0",
     "@airpost/api": "workspace:*",
     "@airpost/sdk": "workspace:*",
     "@airpost/shared": "workspace:*",
+    "@lucide/svelte": "^1.23.0",
+    "bits-ui": "^2.24.3",
+    "clsx": "^2.1.1",
     "dexie": "^4.4.4",
     "hono": "^4.12.27",
-    "konsta": "^5.3.0",
-    "ts-pattern": "^5.9.0"
+    "tailwind-merge": "^3.7.3",
+    "tailwind-variants": "^4.1.0",
+    "ts-pattern": "^5.9.0",
+    "tw-animate-css": "^1.5.0"
   }
 }

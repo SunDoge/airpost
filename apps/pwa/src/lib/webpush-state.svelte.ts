@@ -67,17 +67,7 @@ export class WebPushState {
   turnstileSiteKey = $state<string | null>(null);
 
   // Native mobile configuration
-  themeMode = $state(localStorage.getItem('webpush_theme_mode') || 'ios'); // 'auto' | 'ios' | 'material'
-  isIOS = $state(false);
-  theme = $derived<'ios' | 'material'>(
-    this.themeMode === 'ios'
-      ? 'ios'
-      : this.themeMode === 'material'
-        ? 'material'
-        : this.isIOS
-          ? 'ios'
-          : 'material',
-  );
+  themeMode = $state(localStorage.getItem('airpost_color_mode') || 'auto');
 
   // Global Toast / Notification State
   toastOpened = $state(false);
@@ -131,7 +121,7 @@ export class WebPushState {
       localStorage.setItem('webpush_current_tab', this.currentTab);
     });
     $effect(() => {
-      localStorage.setItem('webpush_theme_mode', this.themeMode);
+      localStorage.setItem('airpost_color_mode', this.themeMode);
     });
     $effect(() => {
       localStorage.setItem('webpush_send_encrypted', this.sendEncrypted ? '1' : '0');
@@ -177,10 +167,6 @@ export class WebPushState {
       this.deviceName = await getDefaultDeviceName();
     }
 
-    // Detect OS theme
-    this.isIOS =
-      /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
     if ('Notification' in window) {
       this.permission = Notification.permission;
