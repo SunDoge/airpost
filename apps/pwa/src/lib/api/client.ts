@@ -1,4 +1,4 @@
-import type { AppType } from '@webpush-worker/api';
+import type { AppType } from '@airpost/api';
 import { hc } from 'hono/client';
 
 type TokenRefreshHandler = {

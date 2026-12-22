@@ -1,5 +1,5 @@
 {
-  "name": "@webpush-worker/api",
+  "name": "@airpost/api",
   "type": "module",
   "main": "./src/index.ts",
   "scripts": {
@@ -19,7 +19,7 @@
     "hono": "^4.12.27",
     "kysely": "^0.29.2",
     "valibot": "^1.4.2",
-    "@webpush-worker/shared": "workspace:*",
+    "@airpost/shared": "workspace:*",
     "webpush-webcrypto": "^1.0.5",
     "ts-pattern": "^5.9.0"
   },

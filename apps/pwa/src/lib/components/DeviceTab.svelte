@@ -1,6 +1,6 @@
 <script lang="ts">
 import { Pencil, Trash2 } from '@lucide/svelte';
-import { createTopicSchema } from '@webpush-worker/shared';
+import { createTopicSchema } from '@airpost/shared';
 import {
   Badge,
   BlockTitle,

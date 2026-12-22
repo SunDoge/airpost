@@ -1,4 +1,4 @@
-import { generateIdentityKeyPair } from '@webpush-worker/sdk';
+import { generateIdentityKeyPair } from '@airpost/sdk';
 import { db } from './db';
 
 /** 确保本机存在 E2EE 身份密钥；已存在时直接复用（密钥与浏览器配置绑定） */

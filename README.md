@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="apps/pwa/public/favicon.svg" alt="WebPush Worker logo" width="112" height="112" />
+  <img src="apps/pwa/public/favicon.svg" alt="Airpost logo" width="112" height="112" />
 </p>
 
-# webpush-worker
+# Airpost
 
 A lightweight, self-hosted Web Push service with a PWA console.
 

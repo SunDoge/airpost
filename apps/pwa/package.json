@@ -1,5 +1,5 @@
 {
-  "name": "@webpush-worker/pwa",
+  "name": "@airpost/pwa",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -35,9 +35,9 @@
   },
   "dependencies": {
     "@lucide/svelte": "^1.23.0",
-    "@webpush-worker/api": "workspace:*",
-    "@webpush-worker/sdk": "workspace:*",
-    "@webpush-worker/shared": "workspace:*",
+    "@airpost/api": "workspace:*",
+    "@airpost/sdk": "workspace:*",
+    "@airpost/shared": "workspace:*",
     "dexie": "^4.4.4",
     "hono": "^4.12.27",
     "konsta": "^5.3.0",

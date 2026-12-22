@@ -3,7 +3,7 @@ import {
   type EncryptedEnvelope,
   encryptMessage,
   fitsPushLimit,
-} from '@webpush-worker/sdk';
+} from '@airpost/sdk';
 import { match } from 'ts-pattern';
 import * as authApi from './api/auth';
 import { setTokenRefreshHandler } from './api/client';

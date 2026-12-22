@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { decryptPayload } from '@webpush-worker/sdk';
+import { decryptPayload } from '@airpost/sdk';
 import {
   cleanupOutdatedCaches,
   createHandlerBoundToURL,

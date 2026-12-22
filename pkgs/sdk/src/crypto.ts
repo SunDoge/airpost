@@ -1,11 +1,13 @@
 /**
- * webpush-worker E2EE 加密核心。
+ * Airpost E2EE 加密核心。
  *
  * 协议（v1）：ecdh-p256 + hkdf-sha256 + deflate + aes-256-gcm
  * - 每设备持有一对 ECDH P-256 身份密钥（公钥随订阅上报服务端，私钥仅存本地）
  * - 发送方为每条消息生成一个临时密钥对 epk，对每个接收设备：
  *     shared = ECDH(epk_priv, device_pub)
  *     key    = HKDF-SHA256(shared, salt=empty, info='webpush-worker/e2ee/v1')
+ *
+ * HKDF info 保留旧项目标识，以兼容改名前生成的密文。
  *     ct     = AES-256-GCM(key, iv, deflate(payload))
  * - payload 是 JSON.stringify({ title, body, url })，服务端全程只见密文
  * - 明文先 deflate 压缩再加密（compress-then-encrypt），以适配 RFC 8291

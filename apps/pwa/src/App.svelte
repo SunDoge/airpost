@@ -37,7 +37,7 @@ onMount(() => {
     <!-- Global Drop-down Notification Banner (iOS-like Push Card) -->
     <Notification
       opened={appState.toastOpened}
-      title="WebPush Console"
+      title="Airpost"
       titleRightText="现在"
       subtitle={appState.toastMessage}
       onClose={() => appState.toastOpened = false}
@@ -70,7 +70,7 @@ onMount(() => {
 
     <!-- Top Navigation Navbar -->
     <Navbar
-      title="WebPush Console"
+      title="Airpost"
       subtitle={appState.user ? "自建轻量级 Web 推送服务" : "请先登录或注册您的账户"}
     >
       {#snippet right()}

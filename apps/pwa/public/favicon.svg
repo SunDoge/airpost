@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
-  <title>WebPush Console</title>
+  <title>Airpost</title>
   <path fill="#D5E9E5" d="M0 0h512v512H0z"/>
   <path fill="#B9D8D3" d="M0 343C96 264 150 346 248 318S396 218 512 264v248H0Z"/>
   <path stroke="#268A90" stroke-width="9" stroke-linecap="round" stroke-dasharray="10 20"

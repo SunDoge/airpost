@@ -1,5 +1,5 @@
 <script lang="ts">
-import { loginSchema, registerSchema } from '@webpush-worker/shared';
+import { loginSchema, registerSchema } from '@airpost/shared';
 import {
   Badge,
   Block,

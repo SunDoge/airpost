@@ -1,5 +1,5 @@
 {
-  "name": "webpush-worker",
+  "name": "airpost",
   "version": "0.1.0",
   "private": true,
   "packageManager": "pnpm@12.3.4",
@@ -7,17 +7,17 @@
     "node": ">=26 <27"
   },
   "scripts": {
-    "dev:api": "pnpm --filter @webpush-worker/api run dev",
-    "dev:pwa": "pnpm --filter @webpush-worker/pwa run dev",
+    "dev:api": "pnpm --filter @airpost/api run dev",
+    "dev:pwa": "pnpm --filter @airpost/pwa run dev",
     "dev": "pnpm --parallel --filter './apps/*' run dev",
-    "build": "pnpm --filter @webpush-worker/pwa run build",
-    "deploy": "pnpm run build && pnpm --filter @webpush-worker/api run deploy",
-    "gen-schema": "pnpm --filter @webpush-worker/api run gen-schema",
+    "build": "pnpm --filter @airpost/pwa run build",
+    "deploy": "pnpm run build && pnpm --filter @airpost/api run deploy",
+    "gen-schema": "pnpm --filter @airpost/api run gen-schema",
     "format": "biome format --write .",
     "lint": "biome lint .",
     "check": "biome check --write --unsafe .",
-    "db:apply:local": "pnpm --filter @webpush-worker/api run db:apply:local",
-    "db:apply:remote": "pnpm --filter @webpush-worker/api run db:apply:remote"
+    "db:apply:local": "pnpm --filter @airpost/api run db:apply:local",
+    "db:apply:remote": "pnpm --filter @airpost/api run db:apply:remote"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.2"

@@ -25,9 +25,9 @@ export default defineConfig({
       },
 
       manifest: {
-        name: 'pwa',
-        short_name: 'pwa',
-        description: 'pwa',
+        name: 'Airpost',
+        short_name: 'Airpost',
+        description: 'A lightweight, self-hosted Web Push service.',
         theme_color: '#ffffff',
       },
 

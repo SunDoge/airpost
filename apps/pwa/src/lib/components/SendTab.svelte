@@ -162,7 +162,7 @@ let curlCommand = $derived.by(() => {
 {#if appState.sendEncrypted}
   <Block class="text-xs text-slate-500">
     🔐 E2EE 模式下推送内容由本机加密，无法用 curl 直接发送。外部集成请使用
-    <code class="font-mono">@webpush-worker/sdk</code> 的
+    <code class="font-mono">@airpost/sdk</code> 的
     <code class="font-mono">sendEncrypted()</code>。
   </Block>
 {/if}

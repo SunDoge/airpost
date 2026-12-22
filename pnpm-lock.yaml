@@ -127,7 +127,7 @@ importers:
       '@sundoge/kysely-d1':
         specifier: ^0.3.0
         version: 0.3.0(@cloudflare/workers-types@5.20260906.1)(kysely@0.29.5)(typescript@5.9.3)
-      '@webpush-worker/shared':
+      '@airpost/shared':
         specifier: workspace:*
         version: link:../../pkgs/shared
       hono:
@@ -173,13 +173,13 @@ importers:
       '@lucide/svelte':
         specifier: ^1.23.0
         version: 1.41.0(svelte@5.57.0)
-      '@webpush-worker/api':
+      '@airpost/api':
         specifier: workspace:*
         version: link:../api
-      '@webpush-worker/sdk':
+      '@airpost/sdk':
         specifier: workspace:*
         version: link:../../pkgs/sdk
-      '@webpush-worker/shared':
+      '@airpost/shared':
         specifier: workspace:*
         version: link:../../pkgs/shared
       dexie:
