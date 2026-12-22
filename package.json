@@ -10,7 +10,7 @@
     "dev:api": "pnpm --filter @airpost/api run dev",
     "dev:pwa": "pnpm --filter @airpost/pwa run dev",
     "dev": "pnpm --parallel --filter './apps/*' run dev",
-    "build": "pnpm --filter @airpost/pwa run build",
+    "build": "pnpm --filter @airpost/pwa run build && node scripts/worker-build.mjs",
     "deploy": "pnpm run build && pnpm --filter @airpost/api run deploy",
     "gen-schema": "pnpm --filter @airpost/api run gen-schema",
     "format": "biome format --write .",
@@ -20,6 +20,7 @@
     "db:apply:remote": "pnpm --filter @airpost/api run db:apply:remote"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.5.2"
+    "@biomejs/biome": "^2.5.2",
+    "wrangler": "^4.129.0"
   }
 }

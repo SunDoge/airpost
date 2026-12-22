@@ -118,6 +118,9 @@ importers:
       '@biomejs/biome':
         specifier: ^2.5.2
         version: 2.5.12
+      wrangler:
+        specifier: ^4.129.0
+        version: 4.129.0(@cloudflare/workers-types@5.20260906.1)
 
   apps/api:
     dependencies:

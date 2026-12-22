@@ -4,7 +4,7 @@
   "main": "./src/index.ts",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy --minify",
+    "deploy": "wrangler deploy --config wrangler.jsonc --minify",
     "check": "tsc --noEmit -p tsconfig.json",
     "cf-typegen": "wrangler types --env-interface CloudflareBindings",
     "gen-schema": "node scripts/gen-shema.ts",
