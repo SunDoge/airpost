@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Trash2 } from '@lucide/svelte';
+  import Passkeys from './Passkeys.svelte';
   import { Input } from '$lib/components/ui/input';
   import { Button } from '$lib/components/ui/button';
   import { Badge } from '$lib/components/ui/badge';
@@ -59,6 +60,8 @@
     </p>{/if}
   <Button variant="outline" onclick={() => appState.logout()}>退出登录</Button>
 </section>
+
+<Passkeys {appState} />
 
 <section class="panel">
   <h2>API Token</h2>

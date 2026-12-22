@@ -167,7 +167,6 @@ export class WebPushState {
       this.deviceName = await getDefaultDeviceName();
     }
 
-
     if ('Notification' in window) {
       this.permission = Notification.permission;
     }
@@ -577,16 +576,24 @@ export class WebPushState {
     }
   }
 
+  async acceptLogin(session: {
+    token: string;
+    refreshToken: string;
+    user: NonNullable<WebPushState['user']>;
+  }) {
+    this.sessionToken = session.token;
+    this.refreshToken = session.refreshToken;
+    this.user = session.user;
+    this.showToast('🎉 登录成功！');
+    await this.refreshData();
+  }
+
   async login(username: string, password: string, turnstileToken?: string) {
     try {
       const result = await authApi.login(username, password, turnstileToken);
       return match(result)
         .with({ code: 'ok' }, async (res) => {
-          this.sessionToken = res.data.token; // JWT，仅用于 API 请求
-          this.refreshToken = res.data.refreshToken;
-          this.user = res.data.user;
-          this.showToast('🎉 登录成功！');
-          await this.refreshData();
+          await this.acceptLogin(res.data);
           return { success: true };
         })
         .otherwise((res) => {

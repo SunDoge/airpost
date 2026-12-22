@@ -18,6 +18,20 @@ Device management, push messages, notification history, and account settings in 
 | --- | --- |
 | <img src="docs/screenshots/history.png" alt="Notification history with topic and priority filters" width="360" /> | <img src="docs/screenshots/settings.png" alt="Account settings and API token management" width="360" /> |
 
+## Passkeys
+
+Apply the D1 migrations before deploying this version. Use `pnpm run db:apply:local`
+for local development or `pnpm run db:apply:remote` for your deployed instance.
+Serve the PWA and API on the same HTTPS origin. For local development, use
+`http://localhost:5173` with the Vite API proxy.
+
+Sign in with a password, then open **设置 → 通行密钥** to add a passkey.
+Confirm your current password and follow the device prompt. On your next visit,
+choose **使用通行密钥登录** without entering a username. Keep your password for
+recovery and for adding or removing passkeys. Passkeys are scoped to the host
+where you enrolled them. Removing one from Airpost revokes future logins with
+that credential but does not delete it from your password manager.
+
 ## Development
 
 To install dependencies:

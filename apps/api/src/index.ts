@@ -5,6 +5,7 @@ import { Hono } from 'hono';
 import * as deviceHandler from './handlers/device';
 import * as historyHandler from './handlers/history';
 import * as invitationsHandler from './handlers/invitations';
+import { passkeyLogin, passkeyManagement } from './handlers/passkeys';
 import * as pushHandler from './handlers/push';
 import * as sessionHandler from './handlers/session';
 import * as tokensHandler from './handlers/tokens';
@@ -67,6 +68,8 @@ const topicsRouter = new Hono<AuthEnv>()
 
 const routes = app
   .get('/api/vapid', ...vapidHandler.getVapidPublicKey)
+  .route('/api/auth/passkey', passkeyLogin)
+  .route('/api/auth/passkeys', passkeyManagement)
   .route('/api/auth', sessionRouter)
   .route('/api/auth', authRouter)
   .route('/api/devices', deviceRouter)

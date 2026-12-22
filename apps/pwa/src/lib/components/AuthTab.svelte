@@ -5,7 +5,8 @@
   import { Label } from '$lib/components/ui/label';
   import * as Card from '$lib/components/ui/card';
   import * as Tabs from '$lib/components/ui/tabs';
-  import { ArrowRight } from '@lucide/svelte';
+  import { ArrowRight, Fingerprint } from '@lucide/svelte';
+  import { supported, signIn, passkeyError } from '../api/passkeys';
   import { onMount } from 'svelte';
   import { safeParse } from 'valibot';
   import { getSetupStatus } from '../api/auth';
@@ -24,6 +25,20 @@
   let isLoginMode = $state(true); // true = login, false = register
   let submitted = $state(false); // 首次提交后才显示错误
   let isSubmitting = $state(false);
+
+  async function loginWithPasskey() {
+    if (isSubmitting) return;
+    isSubmitting = true;
+    try {
+      const session = await signIn(turnstileToken);
+      await appState.acceptLogin(session);
+    } catch (error) {
+      resetTurnstile();
+      appState.showDialog('通行密钥登录失败', passkeyError(error));
+    } finally {
+      isSubmitting = false;
+    }
+  }
 
   const authValidation = $derived(
     isLoginMode
@@ -249,6 +264,16 @@
           <ArrowRight />
         </Button>
       </form>
+      {#if isLoginMode && supported && hasUsers}
+        <Button
+          variant="outline"
+          class="mt-3 h-11 w-full"
+          disabled={isSubmitting}
+          onclick={loginWithPasskey}
+        >
+          <Fingerprint /> 使用通行密钥登录
+        </Button>
+      {/if}
     </Card.Content>
   </Card.Root>
 </div>

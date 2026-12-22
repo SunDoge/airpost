@@ -38,6 +38,7 @@
     "@airpost/sdk": "workspace:*",
     "@airpost/shared": "workspace:*",
     "@lucide/svelte": "^1.23.0",
+    "@simplewebauthn/browser": "^14.2.0",
     "bits-ui": "^2.24.3",
     "clsx": "^2.1.1",
     "dexie": "^4.4.4",

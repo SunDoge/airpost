@@ -69,6 +69,25 @@ export interface NotificationHistory {
   user_id: string;
 }
 
+export interface PasskeyChallenges {
+  challenge: string;
+  expires_at: number;
+  id: string;
+  origin: string;
+  user_id: string | null;
+}
+
+export interface Passkeys {
+  counter: number;
+  created_at: number;
+  id: string;
+  last_used_at: number | null;
+  name: string;
+  public_key: string;
+  rp_id: string;
+  user_id: string;
+}
+
 export interface Users {
   created_at: Generated<number>;
   id: string;
@@ -91,6 +110,8 @@ export interface DB {
   devices: Devices;
   invitation_codes: InvitationCodes;
   notification_history: NotificationHistory;
+  passkey_challenges: PasskeyChallenges;
+  passkeys: Passkeys;
   user_topics: UserTopics;
   users: Users;
 }
