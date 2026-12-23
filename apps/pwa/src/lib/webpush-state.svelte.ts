@@ -5,6 +5,7 @@ import {
   fitsPushLimit,
 } from '@airpost/sdk';
 import { match } from 'ts-pattern';
+import { type PasskeySecret, unlockLogin } from './account-keys';
 import * as authApi from './api/auth';
 import { setTokenRefreshHandler } from './api/client';
 import * as deviceApi from './api/devices';
@@ -14,10 +15,9 @@ import * as pushApi from './api/push';
 import * as tokenApi from './api/tokens';
 import * as topicApi from './api/topics';
 import * as vapidApi from './api/vapid';
+import { db, rememberPushToken, setActive } from './db';
 import { getDefaultDeviceName } from './device-info';
-import { db, setActive } from './db';
-import { unlockLogin, type PasskeySecret } from './account-keys';
-import { ensureIdentityKey, claimLegacyKey } from './e2ee';
+import { claimLegacyKey, ensureIdentityKey } from './e2ee';
 import { loadRecentNotifications, replaceNotifications } from './history-store';
 import { decodeUserFromToken } from './utils/jwt';
 import { urlBase64ToUint8Array } from './utils/push';
@@ -697,11 +697,20 @@ export class WebPushState {
   }
 
   async fetchApiTokens() {
-    if (!this.sessionToken || !this.user) return;
+    const uid = this.user?.id;
+    if (!this.sessionToken || !uid) return;
     try {
+      // Only prune copies that existed before the request, including remote revocations.
+      const cached = await db.pushTokens
+        .where('userId')
+        .equals(uid)
+        .primaryKeys()
+        .catch(() => []);
       const result = await tokenApi.listTokens(this.sessionToken);
-      if (result.code === 'ok') {
+      if (result.code === 'ok' && this.user?.id === uid) {
         this.apiTokensList = result.data || [];
+        const active = new Set(this.apiTokensList.map((t) => t.id));
+        await db.pushTokens.bulkDelete(cached.filter((id) => !active.has(id)));
       }
     } catch (err) {
       console.error('获取 API Token 列表失败:', err);
@@ -709,12 +718,17 @@ export class WebPushState {
   }
 
   async generateApiToken(name: string, topic: string | null) {
+    const uid = this.user?.id;
+    if (!uid) return { success: false };
     try {
       const result = await tokenApi.createToken(this.sessionToken, name, topic);
       if (result.code === 'ok') {
+        const { id, token } = result.data;
+        const saved = await rememberPushToken(uid, id, token).catch(() => false);
         await this.fetchApiTokens();
+        if (this.user?.id !== uid) return { success: false };
         this.showToast('🎉 Token 生成成功！');
-        return { success: true, token: result.data.token };
+        return { success: true, token, id, saved };
       } else {
         const errorMsg = (result as any).msg || '未知错误';
         this.showDialog('生成失败', `❌ 生成 Token 失败: ${errorMsg}`);
@@ -735,7 +749,11 @@ export class WebPushState {
         try {
           const result = await tokenApi.revokeToken(this.sessionToken, id);
           if (result.code === 'ok') {
+            this.apiTokensList = this.apiTokensList.filter((t) => t.id !== id);
             this.showToast('🎉 Token 已注销！');
+            await db.pushTokens
+              .delete(id)
+              .catch(() => this.showToast('本机副本未清除，请清除站点数据。'));
             await this.fetchApiTokens();
           } else {
             this.showDialog('注销失败', `❌ 注销失败: ${result.msg}`);

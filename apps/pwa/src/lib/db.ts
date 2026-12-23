@@ -24,6 +24,7 @@ class WebPushDatabase extends Dexie {
   notifications!: Table<PushNotification, string>;
   e2eeKeys!: Table<E2EEIdentity, string>;
 
+  pushTokens!: Table<{ id: string; userId: string; token: string }, string>;
   active!: Table<{ id: string; userId: string }, string>;
 
   constructor() {
@@ -37,18 +38,28 @@ class WebPushDatabase extends Dexie {
     this.version(3)
       .stores({ active: 'id' })
       .upgrade((tx) => tx.table('notifications').clear());
+    this.version(4).stores({ pushTokens: 'id, userId' });
   }
 }
 
 export const db = new WebPushDatabase();
 
 export async function setActive(userId: string | null) {
-  await db.transaction('rw', db.active, db.notifications, db.e2eeKeys, async () => {
+  await db.transaction('rw', db.active, db.notifications, db.e2eeKeys, db.pushTokens, async () => {
     const previous = await db.active.get('session');
     if (previous?.userId === userId) return;
     await db.notifications.clear();
+    await db.pushTokens.clear();
     if (previous) await db.e2eeKeys.delete(`account:${previous.userId}`);
     if (userId) await db.active.put({ id: 'session', userId });
     else await db.active.clear();
+  });
+}
+
+export async function rememberPushToken(userId: string, id: string, token: string) {
+  return db.transaction('rw', db.active, db.pushTokens, async () => {
+    if ((await db.active.get('session'))?.userId !== userId) return false;
+    await db.pushTokens.put({ id, userId, token });
+    return true;
   });
 }

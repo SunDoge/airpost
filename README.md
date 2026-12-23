@@ -21,7 +21,11 @@ Device management, push messages, notification history, and account settings in 
 ## Push tokens
 
 Apply migration `0005_push_token_scope.sql` before updating the Worker.
-Create a token in **设置 → 推送 Token** and save it when shown. Choose a
+Create a token in **设置 → 推送 Token** and keep a backup. The PWA saves a plaintext
+copy of newly created tokens in this browser's IndexedDB for viewing and copying.
+Signing out, switching accounts or clearing site data removes local copies.
+Revoked tokens are removed on list refresh. The server stores only hashes and
+cannot recover older tokens or tokens created elsewhere. Choose a
 single topic (default: `default`) or explicitly select all topics. Existing
 tokens keep all-topic delivery. Deleting a topic revokes its single-topic tokens.
 
