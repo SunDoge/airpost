@@ -15,10 +15,11 @@ import * as pushApi from './api/push';
 import * as tokenApi from './api/tokens';
 import * as topicApi from './api/topics';
 import * as vapidApi from './api/vapid';
-import { db, rememberPushToken, setActive } from './db';
+import { db, type PushNotification, rememberPushToken, setActive } from './db';
 import { getDefaultDeviceName } from './device-info';
 import { claimLegacyKey, ensureIdentityKey } from './e2ee';
 import { loadRecentNotifications, replaceNotifications } from './history-store';
+import { type BodyType, composeBody, displayBody } from './message';
 import { decodeUserFromToken } from './utils/jwt';
 import { urlBase64ToUint8Array } from './utils/push';
 import { getSWRegistration } from './utils/service-worker';
@@ -43,7 +44,12 @@ export class WebPushState {
   localEndpoint = $state<string | null>(null);
   isRegisteredOnServer = $state(false);
   devicesList = $state<any[]>([]);
-  historyList = $state<any[]>([]);
+  historyList = $state<PushNotification[]>([]);
+  historyCursor = $state<string | null>(null);
+  historyLoading = $state(false);
+  historyError = $state(false);
+  historyQuery = $state<historyApi.HistoryQuery>({});
+  private historyRequest = 0;
   apiTokensList = $state<any[]>([]);
   invitationCodesList = $state<any[]>([]);
   userTopics = $state<any[]>([]);
@@ -52,6 +58,16 @@ export class WebPushState {
   sendTopic = $state('default');
   sendTitle = $state('');
   sendBody = $state('');
+  sendFormat = $state<BodyType>('text');
+  sendSummary = $state('');
+  sendLanguage = $state('');
+  get draftBody() {
+    try {
+      return composeBody(this.sendFormat, this.sendBody, this.sendLanguage);
+    } catch {
+      return undefined;
+    }
+  }
   sendUrl = $state('');
   sendPriority = $state(3); // 1-5
   sendTags = $state('');
@@ -424,63 +440,97 @@ export class WebPushState {
     }
   }
 
-  async fetchHistory() {
+  filterHistory(query: historyApi.HistoryQuery) {
+    this.historyQuery = query;
+    this.historyList = [];
+    this.historyCursor = null;
+    return this.fetchHistory();
+  }
+
+  async fetchHistory(more = false) {
     const uid = this.user?.id;
     if (!uid) return;
     if (!this.sessionToken) return;
+    if (more && (!this.historyCursor || this.historyLoading)) return;
+    const request = ++this.historyRequest;
+    this.historyLoading = true;
+    this.historyError = false;
+    const query = { ...this.historyQuery };
+    if (more && this.historyCursor) query.cursor = this.historyCursor;
     try {
-      const result = await historyApi.listHistory(this.sessionToken);
-      if (result.code === 'ok') {
-        // E2EE 消息在本地解密后再写入 Dexie；无法解密的保留 🔒 占位
-        const rows = (result.data as any[]) || [];
-        const [device, account] = await db.e2eeKeys.bulkGet([`device:${uid}`, `account:${uid}`]);
-        const decrypted = await Promise.all(
-          rows.map(async (row) => {
-            if (!row.encrypted) return row;
-            try {
-              const envelope: EncryptedEnvelope = JSON.parse(row.body);
-              if (envelope.v !== 2)
-                return { ...row, title: '', url: '', body: '🔒 不支持旧版加密消息', encrypted: 1 };
-              const identity = envelope.key_id ? account : device;
-              if (!identity || identity.keyId !== envelope.key_id)
-                return {
-                  ...row,
-                  title: '',
-                  url: '',
-                  body: envelope.key_id ? '🔒 请在设置中解锁加密消息' : '🔒 仅原设备可解密',
-                  encrypted: 1,
-                };
-              const content = JSON.parse(await decryptMessage(envelope, identity, row));
+      const result = await historyApi.listHistory(this.sessionToken, query);
+      if (request !== this.historyRequest || this.user?.id !== uid) return;
+      if (!('code' in result) || result.code !== 'ok') throw new Error('History request failed');
+      // E2EE 消息在本地解密后再写入 Dexie；无法解密的保留 🔒 占位
+      const rows = result.data;
+      const [device, account] = await db.e2eeKeys.bulkGet([`device:${uid}`, `account:${uid}`]);
+      const decrypted = await Promise.all(
+        rows.map(async (row) => {
+          if (!row.encrypted)
+            return {
+              ...row,
+              raw: JSON.stringify(row),
+              ...displayBody(row.body, 'summary' in row ? row.summary : undefined),
+            };
+          const secured = { ...row, raw: JSON.stringify(row), e2ee: true, format: 'text' };
+          try {
+            if (typeof row.body !== 'string') throw new Error('Invalid envelope');
+            const envelope: EncryptedEnvelope = JSON.parse(row.body);
+            if (envelope.v !== 2)
               return {
-                ...row,
-                title: content.title || '',
-                body: content.body || '',
-                url: content.url || '',
-                encrypted: 0,
-              };
-            } catch (err) {
-              console.error('解密历史消息失败:', err);
-              return {
-                ...row,
+                ...secured,
                 title: '',
-                body: '🔒 无法在此设备解密该消息',
                 url: '',
+                body: '🔒 不支持旧版加密消息',
                 encrypted: 1,
               };
-            }
-          }),
-        );
-        await replaceNotifications(uid, decrypted);
-        if (this.user?.id !== uid) return;
-        this.historyList = decrypted;
-      }
+            const identity = envelope.key_id ? account : device;
+            if (!identity || identity.keyId !== envelope.key_id)
+              return {
+                ...secured,
+                title: '',
+                url: '',
+                body: envelope.key_id ? '🔒 请在设置中解锁加密消息' : '🔒 仅原设备可解密',
+                encrypted: 1,
+              };
+            const decryptedJson = await decryptMessage(envelope, identity, row);
+            const content = JSON.parse(decryptedJson);
+            if (content?.body === undefined) throw new Error('Invalid message body');
+            return {
+              ...secured,
+              decryptedJson,
+              ...displayBody(content.body, content.summary),
+              title: typeof content.title === 'string' ? content.title : '',
+              url: typeof content.url === 'string' ? content.url : '',
+              encrypted: 0,
+            };
+          } catch (err) {
+            console.error('解密历史消息失败:', err);
+            return {
+              ...secured,
+              title: '',
+              body: '🔒 无法在此设备解密该消息',
+              url: '',
+              encrypted: 1,
+            };
+          }
+        }),
+      );
+      if (request !== this.historyRequest || this.user?.id !== uid) return;
+      this.historyList = more ? [...this.historyList, ...decrypted] : decrypted;
+      this.historyCursor = result.nextCursor ?? null;
+      if (!Object.keys(query).length) await replaceNotifications(uid, decrypted).catch(() => {});
     } catch (err) {
+      if (request === this.historyRequest) this.historyError = true;
       console.error('获取消息历史失败:', err);
+    } finally {
+      if (request === this.historyRequest) this.historyLoading = false;
     }
   }
 
   async triggerPush() {
-    if (!this.sendBody) return;
+    const body = this.draftBody;
+    if (!body) return;
 
     this.isSending = true;
     this.sendStatus = { success: false, message: '' };
@@ -512,7 +562,8 @@ export class WebPushState {
         const envelope = await encryptMessage(
           JSON.stringify({
             title: this.sendTitle || '',
-            body: this.sendBody,
+            body,
+            summary: this.sendSummary.trim() || undefined,
             url: this.sendUrl || '',
           }),
           recipients,
@@ -541,6 +592,8 @@ export class WebPushState {
           };
           this.sendTitle = '';
           this.sendBody = '';
+          this.sendFormat = 'text';
+          this.sendSummary = this.sendLanguage = '';
           this.sendUrl = '';
           this.sendTags = '';
           await this.fetchHistory();
@@ -552,7 +605,8 @@ export class WebPushState {
 
       const result = await pushApi.sendPush(this.sessionToken, topic, {
         title: this.sendTitle || undefined,
-        body: this.sendBody,
+        body,
+        summary: this.sendSummary.trim() || undefined,
         url: this.sendUrl || undefined,
         priority: this.sendPriority,
         tags: this.sendTags || undefined,
@@ -566,6 +620,8 @@ export class WebPushState {
 
         this.sendTitle = '';
         this.sendBody = '';
+        this.sendFormat = 'text';
+        this.sendSummary = this.sendLanguage = '';
         this.sendUrl = '';
         this.sendTags = '';
         await this.fetchHistory();
@@ -640,6 +696,10 @@ export class WebPushState {
 
   logout() {
     void setActive(null);
+    this.historyRequest++;
+    this.historyQuery = {};
+    this.historyError = this.historyLoading = false;
+    this.historyCursor = null;
     this.historyList = [];
     this.devicesList = [];
     this.sessionToken = '';

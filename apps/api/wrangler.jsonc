@@ -1,8 +1,11 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "airpost",
+  // Keep the existing Worker and its domain, secrets and Builds integration.
+  "name": "webpush-worker",
   "main": "src/index.ts",
   "compatibility_date": "2026-07-01",
+  // Daily at 03:00 Hong Kong time (19:00 UTC).
+  "triggers": { "crons": ["0 19 * * *"] },
   "assets": {
     // PWA 构建产物目录（相对于本文件），先 build PWA 再 deploy
     "directory": "../pwa/dist",

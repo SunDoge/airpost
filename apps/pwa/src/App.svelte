@@ -18,6 +18,8 @@
   let historyVisit = $state(0);
 
   function showHistory() {
+    appState.historyQuery = {};
+    appState.historyCursor = null;
     appState.currentTab = 'history';
     historyVisit++;
     window.scrollTo(0, 0);

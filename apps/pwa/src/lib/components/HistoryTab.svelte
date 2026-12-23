@@ -1,163 +1,220 @@
 <script lang="ts">
-  import { AlertCircle, AlertTriangle, Bell, ExternalLink, HelpCircle, Info } from '@lucide/svelte';
-  import { Button } from '$lib/components/ui/button';
-  import { Input } from '$lib/components/ui/input';
-  import { Badge } from '$lib/components/ui/badge';
-  import { formatDate, getPriorityBadge } from '../utils';
+  import { Bell, ChevronDown, Copy, ExternalLink, LockKeyhole, Search, SlidersHorizontal } from '@lucide/svelte';
+  import { onMount, untrack } from 'svelte';
+  import MessageDetail from './MessageDetail.svelte';
+  import { Button } from './ui/button';
+  import { Input } from './ui/input';
+  import { Badge } from './ui/badge';
   import type { WebPushState } from '../webpush-state.svelte';
+  import type { HistoryQuery } from '../api/history';
 
-  interface Props {
-    appState: WebPushState;
+  let { appState }: { appState: WebPushState } = $props();
+  const priorityNames = ['最低', '低', '普通', '高', '紧急'];
+  const clock = new Intl.DateTimeFormat('zh-CN', {hour:'2-digit',minute:'2-digit',hour12:false});
+  const calendar = new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'short',day:'numeric'});
+  const initial = untrack(() => appState.historyQuery);
+  let text = $state('');
+  let topic = $state(initial.topic ?? '');
+  let priority = $state(initial.priority ?? '');
+  let kind = $state(initial.encrypted ?? '');
+  let from = $state(localDate(initial.since));
+  let to = $state(localDate(initial.until, -1));
+  let expanded = $state(!!Object.keys(initial).length);
+  let keyword = $derived(text.trim().toLowerCase());
+  let count = $derived([topic,priority,kind,from,to].filter(Boolean).length);
+  let topics = $derived([...new Set<string>([
+    ...appState.userTopics.map(t=>t.name), ...appState.historyList.map(m=>m.topic),topic
+  ].filter(Boolean))].sort());
+  let now = $state(Date.now());
+  let visible = $derived(appState.historyList.filter(m=>m.expires_at==null || m.expires_at*1000>now));
+  let results = $derived(visible.filter(m => !keyword ||
+    [m.topic, m.tags, m.title, m.summary, m.encrypted ? '' : m.body, m.url].some(value=>value?.toLowerCase().includes(keyword))));
+  let selectedId = $state('');
+  let selected = $derived(visible.find(row=>row.id===selectedId));
+  let scanning = $state(false);
+  let invalid = $derived(!!from && !!to && from > to);
+
+  onMount(() => {
+    return () => { scanning=false; };
+  });
+
+  // Recompute results at the next expiry or midnight, not on every clock tick.
+  $effect(() => {
+    const tomorrow = new Date(now);
+    tomorrow.setHours(24,0,0,0);
+    let next = tomorrow.getTime();
+    for (const row of visible) {
+      if (row.expires_at) next = Math.min(next, row.expires_at * 1000);
+    }
+    const timer = setTimeout(() => { now=Date.now(); }, Math.max(0,next-Date.now()));
+    return () => clearTimeout(timer);
+  });
+
+  function localDate(seconds?:string, offset=0) {
+    if (!seconds) return '';
+    const date = new Date(Number(seconds)*1000);
+    date.setDate(date.getDate()+offset);
+    return [date.getFullYear(), String(date.getMonth()+1).padStart(2,'0'), String(date.getDate()).padStart(2,'0')].join('-');
   }
 
-  let { appState }: Props = $props();
+  function midnight(value:string, offset=0) {
+    const date = new Date(`${value}T00:00:00`);
+    date.setDate(date.getDate()+offset);
+    return String(date.getTime()/1000);
+  }
 
-  // Filter states
-  let searchQuery = $state('');
-  let selectedTopic = $state('');
-  let selectedPriority = $state('all');
+  function apply() {
+    scanning=false;
+    if (invalid) return;
+    const query: HistoryQuery = {};
+    if (topic) query.topic=topic;
+    if (priority) query.priority=priority;
+    if (kind==='0'||kind==='1') query.encrypted=kind;
+    if (from) query.since=midnight(from);
+    if (to) query.until=midnight(to,1);
+    void appState.filterHistory(query);
+  }
 
-  // Extract unique topics from history dynamically
-  let uniqueTopics = $derived.by(() => {
-    const topics = new Set<string>();
-    for (const msg of appState.historyList) {
-      if (msg.topic) {
-        topics.add(msg.topic);
+  function reset() {
+    topic=priority=kind=from=to=text='';
+    apply();
+  }
+
+  async function searchEarlier() {
+    scanning=true;
+    const term=keyword;
+    try {
+      while(scanning && term===keyword && appState.historyCursor && !appState.historyLoading) {
+        await appState.fetchHistory(true);
+        if(appState.historyError) break;
       }
+    } finally {
+      scanning=false;
     }
-    return Array.from(topics).sort();
-  });
+  }
 
-  // Reactively filter history
-  let filteredHistory = $derived.by(() => {
-    return appState.historyList.filter((msg: any) => {
-      // 1. Text Search (title or body)
-      if (searchQuery.trim() !== '') {
-        const q = searchQuery.toLowerCase();
-        const titleMatch = (msg.title || '').toLowerCase().includes(q);
-        const bodyMatch = (msg.body || '').toLowerCase().includes(q);
-        const tagsMatch = (msg.tags || '').toLowerCase().includes(q);
-        if (!titleMatch && !bodyMatch && !tagsMatch) {
-          return false;
-        }
-      }
+  function day(timestamp:number) {
+    const date=calendar.format(timestamp*1000);
+    return date===calendar.format(now)?'今天':date;
+  }
 
-      // 2. Topic Filter
-      if (selectedTopic !== '') {
-        if (msg.topic !== selectedTopic) {
-          return false;
-        }
-      }
-
-      // 3. Priority Filter
-      if (selectedPriority !== 'all') {
-        if (msg.priority !== Number(selectedPriority)) {
-          return false;
-        }
-      }
-
-      return true;
-    });
-  });
-
-  function getPriorityIcon(prio: number) {
-    switch (prio) {
-      case 1:
-        return { icon: HelpCircle, color: 'text-slate-400', bg: 'bg-slate-500/10' };
-      case 2:
-        return { icon: Info, color: 'text-emerald-400', bg: 'bg-emerald-500/10' };
-      case 3:
-        return { icon: Bell, color: 'text-blue-400', bg: 'bg-blue-500/10' };
-      case 4:
-        return { icon: AlertTriangle, color: 'text-amber-400', bg: 'bg-amber-500/10' };
-      case 5:
-        return { icon: AlertCircle, color: 'text-red-400', bg: 'bg-red-500/10' };
-      default:
-        return { icon: Bell, color: 'text-blue-400', bg: 'bg-blue-500/10' };
+  async function copy(body:string) {
+    try {
+      await navigator.clipboard.writeText(body);
+      appState.showToast('已复制正文');
+    } catch {
+      appState.showToast('复制失败，请长按正文手动复制。');
     }
   }
 </script>
 
-<section class="panel">
+<section aria-label="查询历史" class="panel gap-3 p-4 sm:p-4">
+  <div class="flex items-center gap-2">
+    <div class="relative min-w-0 flex-1">
+      <Search class="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground"/>
+      <Input class="h-10 pl-9" type="search" aria-label="搜索历史" placeholder="搜索消息、主题或标签" bind:value={text}/>
+    </div>
+    <Button class="h-10 px-3" variant={count ? 'secondary':'outline'} aria-expanded={expanded}
+      onclick={()=>expanded=!expanded}><SlidersHorizontal/>筛选{count ? ' · '+count : ''}</Button>
+  </div>
+  {#if expanded}
+    <div class="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3">
+      <label>主题<select bind:value={topic} onchange={()=>queueMicrotask(apply)}>
+        <option value="">全部主题</option>
+        {#each topics as item}<option value={item}>{item}</option>{/each}
+      </select></label>
+      <label>优先级<select bind:value={priority} onchange={()=>queueMicrotask(apply)}>
+        <option value="">所有优先级</option>
+        {#each priorityNames as name,i}<option value={String(i+1)}>{name}</option>{/each}
+      </select></label>
+      <label class="col-span-2 sm:col-span-1">消息类型<select bind:value={kind} onchange={()=>queueMicrotask(apply)}>
+        <option value="">所有消息</option><option value="0">普通消息</option><option value="1">加密消息</option>
+      </select></label>
+      <label>开始日期<Input type="date" bind:value={from} onchange={()=>queueMicrotask(apply)}/></label>
+      <label>结束日期<Input type="date" bind:value={to} onchange={()=>queueMicrotask(apply)}/></label>
+    </div>
+    {#if invalid}<p class="text-destructive" role="alert">结束日期不能早于开始日期。</p>{/if}
+  {/if}
   <div class="row">
-    <h2>消息历史</h2>
-    <small>最近 50 条 · 云端保留 30 天</small>
+    <small aria-live="polite">{keyword ? '匹配 '+results.length+' 条 · ' : ''}已加载 {visible.length} 条{appState.historyCursor ? ' · 还有更早消息' : ''}</small>
+    {#if count || text}<Button variant="link" size="sm" class="h-auto p-0" onclick={reset}>清除筛选</Button>{/if}
   </div>
-  <Input
-    type="search"
-    aria-label="搜索历史"
-    placeholder="搜索标题、正文或标签"
-    bind:value={searchQuery}
-  />
-  <div class="grid grid-cols-2 gap-3">
-    <select aria-label="主题" bind:value={selectedTopic}>
-      <option value="">所有主题</option>
-      {#each uniqueTopics as topic}<option value={topic}>#{topic}</option>{/each}
-    </select>
-    <select aria-label="优先级" bind:value={selectedPriority}>
-      <option value="all">所有优先级</option>
-      {#each ['最低', '低', '普通', '高', '紧急'] as label, i}<option value={String(i + 1)}>
-          {i + 1} · {label}
-        </option>{/each}
-    </select>
+  {#if keyword}
+    <small>关键词仅在本机搜索，未解锁的消息无法搜索正文。</small>
+    {#if scanning}
+      <Button variant="outline" onclick={()=>scanning=false}>停止搜索</Button>
+    {:else if appState.historyCursor}
+      <Button variant="outline" disabled={appState.historyLoading || invalid} onclick={searchEarlier}>搜索全部更早消息</Button>
+    {/if}
+  {/if}
+</section>
+
+{#if appState.historyError}
+  <div class="row" role="alert">
+    <p>未能加载云端历史，请检查网络。</p>
+    <Button variant="outline" onclick={()=>appState.fetchHistory(!!appState.historyCursor)}>重试</Button>
   </div>
-  {#each filteredHistory as msg}
-    {@const meta = getPriorityIcon(msg.priority)}
-    {@const Icon = meta.icon}
-    <article class="flex gap-3 border-t pt-5">
-      <div class="grid size-9 shrink-0 place-items-center rounded-lg {meta.bg} {meta.color}">
-        <Icon size={18} />
-      </div>
-      <div class="min-w-0 flex-1 space-y-2">
-        <div class="flex flex-wrap items-center gap-2">
-          <Badge variant="secondary" class="max-w-full whitespace-normal">#{msg.topic}</Badge>
-          <Badge variant="outline">{getPriorityBadge(msg.priority).label}</Badge>
-          {#if msg.encrypted}<Badge>加密</Badge>{/if}
-          <small class="ml-auto">{formatDate(msg.created_at)}</small>
+{/if}
+<section class="min-w-0" aria-label="消息列表" aria-busy={appState.historyLoading}>
+  {#each results as msg,i (msg.id)}
+    {@const date=day(msg.created_at)}
+    {#if i===0 || day(results[i-1].created_at)!==date}
+      <h2 class="mb-2 flex items-center gap-3 text-sm text-muted-foreground {i?'mt-6':''}">
+        {date}<span class="h-px flex-1 bg-border"></span>
+      </h2>
+    {/if}
+    <article class="relative mb-2 hover:border-primary/60 grid min-w-0 grid-cols-[3rem_minmax(0,1fr)] gap-3 rounded-xl border bg-card px-3 py-4 [overflow-wrap:anywhere] sm:px-5">
+      <button class="absolute inset-0 rounded-xl focus-visible:outline-2 focus-visible:outline-primary"
+        aria-label={`查看详情 · ${msg.title || msg.topic}`} aria-haspopup="dialog"
+        onclick={()=>selectedId=msg.id}></button>
+      <time class="pt-0.5 text-center font-mono text-sm font-medium text-muted-foreground"
+        datetime={new Date(msg.created_at*1000).toISOString()} title={new Date(msg.created_at*1000).toLocaleString()}>
+        {clock.format(msg.created_at*1000)}
+      </time>
+      <div class="min-w-0 space-y-2 border-l pl-3">
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <span class="max-w-full font-semibold text-primary">#{msg.topic}</span>
+          {#if msg.priority!==3}
+            <span class={msg.priority>=4?'font-semibold text-destructive':'text-muted-foreground'}>{priorityNames[msg.priority-1]}</span>
+          {/if}
+          {#if msg.e2ee || msg.encrypted}
+            <span class="inline-flex items-center gap-1 text-muted-foreground"><LockKeyhole class="size-3"/>{msg.encrypted?'未解锁':'端到端加密'}</span>
+          {/if}
+          {#if !msg.encrypted}
+            <Button variant="ghost" size="icon" class="relative ml-auto -my-1.5 size-8 text-muted-foreground" aria-label="复制正文" onclick={()=>copy(msg.body)}><Copy/></Button>
+          {/if}
         </div>
-        <h3 class="font-semibold">{msg.title || '通知推送'}</h3>
-        <p class="whitespace-pre-wrap">{msg.body}</p>
+        {#if msg.title}<h3 class="text-base font-semibold leading-snug">{msg.title}</h3>{/if}
+        <p class="line-clamp-3 whitespace-pre-wrap text-foreground">{msg.summary || msg.body}</p>
         {#if msg.tags}
           <div class="flex flex-wrap gap-1">
-            {#each msg.tags.split(',') as tag}<Badge
-                variant="secondary"
-                class="max-w-full whitespace-normal"
-              >
-                {tag.trim()}
-              </Badge>{/each}
+            {#each msg.tags.split(',').map(t=>t.trim()).filter(Boolean) as tag}
+              <Badge class="max-w-full whitespace-normal" variant="secondary">{tag}</Badge>
+            {/each}
           </div>
         {/if}
         {#if msg.url && /^https?:\/\//i.test(msg.url)}
-          <a
-            class="block text-primary underline underline-offset-4"
-            href={msg.url}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {msg.url}
-            <ExternalLink class="inline size-3" />
+          <a class="relative block text-primary underline underline-offset-4" href={msg.url} target="_blank" rel="noopener noreferrer">
+            {msg.url} <ExternalLink class="inline size-3"/>
           </a>
         {/if}
       </div>
     </article>
   {:else}
-    <div class="space-y-3 py-7 text-center">
-      <Bell class="mx-auto text-muted-foreground" />
-      {#if appState.historyList.length}
-        <p>没有匹配的消息</p>
-        <Button
-          variant="outline"
-          onclick={() => {
-            searchQuery = '';
-            selectedTopic = '';
-            selectedPriority = 'all';
-          }}
-        >
-          清除筛选条件
-        </Button>
-      {:else}
-        <p>暂无消息，发送通知后可在这里查看。</p>
-      {/if}
-    </div>
+    {#if !appState.historyLoading && !appState.historyError}
+      <div class="space-y-3 py-7 text-center">
+        <Bell class="mx-auto text-muted-foreground"/>
+        <p>{keyword || count ? '已加载的消息中没有匹配项' : '暂无消息，发送通知后可在这里查看。'}</p>
+      </div>
+    {/if}
   {/each}
+  {#if appState.historyLoading}
+    <p class="py-4 text-center" role="status">正在加载历史消息…</p>
+  {:else if appState.historyCursor && !appState.historyError && !scanning}
+    <Button class="mt-3 w-full" variant="outline" disabled={invalid} onclick={()=>appState.fetchHistory(true)}><ChevronDown/>加载更早消息</Button>
+  {/if}
 </section>
+
+{#if selected}
+  <MessageDetail msg={selected} close={()=>selectedId=''}/>
+{/if}

@@ -1,7 +1,7 @@
 /// <reference path="../worker-configuration.d.ts" />
 
 import { Hono } from 'hono';
-import {accountKeys} from './handlers/account-keys';
+import { accountKeys } from './handlers/account-keys';
 // Import all handlers
 import * as deviceHandler from './handlers/device';
 import * as historyHandler from './handlers/history';
@@ -60,6 +60,8 @@ const pushRouter = new Hono<PushEnv>()
 
 const historyRouter = new Hono<AuthEnv>()
   .use(authMiddleware)
+  .get('/retention', ...historyHandler.getRetention)
+  .put('/retention', ...historyHandler.setRetention)
   .get('/', ...historyHandler.listHistory);
 
 // Topic routes (Private)
@@ -71,7 +73,7 @@ const topicsRouter = new Hono<AuthEnv>()
 
 const routes = app
   .get('/api/vapid', ...vapidHandler.getVapidPublicKey)
-  .route('/api/account-keys',accountKeys)
+  .route('/api/account-keys', accountKeys)
   .route('/api/auth/passkey', passkeyLogin)
   .route('/api/auth/passkeys', passkeyManagement)
   .route('/api/auth', sessionRouter)
@@ -82,4 +84,9 @@ const routes = app
   .route('/api/topics', topicsRouter);
 
 export type AppType = typeof routes;
-export default app;
+export default {
+  fetch: app.fetch,
+  async scheduled(_event: ScheduledController, env: CloudflareBindings) {
+    await historyHandler.cleanupHistory(env);
+  },
+};

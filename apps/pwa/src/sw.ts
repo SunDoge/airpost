@@ -6,8 +6,8 @@ import {
   precacheAndRoute,
 } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
-
 import { db } from './lib/db';
+import { displayBody, notificationText } from './lib/message';
 
 declare let self: ServiceWorkerGlobalScope;
 
@@ -67,13 +67,17 @@ async function handlePush(event: PushEvent) {
   }
   const record = {
     id: data.id || crypto.randomUUID(),
+    raw: JSON.stringify(data),
+    decryptedJson: data.encrypted && !locked ? JSON.stringify(content) : undefined,
+    ...displayBody(content.body, content.summary),
     title: content.title || '通知推送',
-    body: content.body || '',
     url: content.url || '',
     priority: Number(data.priority) || 3,
     tags: data.tags,
     topic: data.topic || 'default',
     created_at: Number(data.created_at) || Math.floor(Date.now() / 1000),
+    expires_at: data.expires_at ?? null,
+    e2ee: !!data.encrypted,
     encrypted: locked ? 1 : 0,
   };
   const active = await db.transaction('rw', db.active, db.notifications, async () => {
@@ -83,7 +87,7 @@ async function handlePush(event: PushEvent) {
   });
   if (!active) return showNotification('收到新消息');
   await showNotification(record.title, {
-    body: record.body,
+    body: notificationText(record),
     data: { url: record.url },
     tag: record.id,
   });

@@ -2,6 +2,7 @@
   import { Trash2 } from '@lucide/svelte';
   import { liveQuery } from 'dexie';
   import { db } from '../db';
+  import HistoryRetention from './HistoryRetention.svelte';
   import KeySync from './KeySync.svelte';
   import Passkeys from './Passkeys.svelte';
   import { Input } from '$lib/components/ui/input';
@@ -102,12 +103,12 @@
     <Badge variant="secondary">{appState.user?.role === 'admin' ? '管理员' : '普通用户'}</Badge>
   </div>
   {#if appState.user?.role !== 'admin'}<p class="rounded-lg bg-muted p-3 text-xs leading-5">
-      为同步多台设备，服务器保留 30
-      天推送记录，过期后隐藏并在后续访问时清理。管理员可查看普通消息内容、设备订阅信息、主题和发送时间。敏感内容请使用端到端加密或自行部署。
+      普通消息和加密消息默认一直保存，可在设置中分别开启自动删除。管理员可查看普通消息内容、设备订阅信息、主题和发送时间。敏感内容请使用端到端加密或自行部署。
     </p>{/if}
   <Button variant="outline" onclick={() => appState.logout()}>退出登录</Button>
 </section>
 
+<HistoryRetention {appState} />
 <Passkeys {appState} />
 {#key appState.keyRevision}
   <KeySync {appState} />

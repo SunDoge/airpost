@@ -1,3 +1,7 @@
+import type { MessageBody } from '@airpost/shared';
+
+export type { JsonValue, MessageBody } from '@airpost/shared';
+
 import { type EncryptedEnvelope, encryptMessage, fitsPushLimit } from './crypto.ts';
 
 /** 服务端返回的设备记录（仅列出与发送相关的字段） */
@@ -9,11 +13,12 @@ export interface DeviceInfo {
 }
 
 export interface PushMessage {
+  summary?: string;
   title?: string;
-  body: string;
+  body: MessageBody;
   url?: string;
   priority?: number;
-  tags?: string;
+  tags?: string[] | string;
 }
 
 export interface SendResult {
@@ -70,6 +75,7 @@ export function createE2EEClient(options: E2EEClientOptions): E2EEClient {
         body: JSON.stringify({
           title: message.title,
           body: message.body,
+          summary: message.summary,
           url: message.url,
           priority: message.priority,
           tags: message.tags,
@@ -91,9 +97,11 @@ export function createE2EEClient(options: E2EEClientOptions): E2EEClient {
       const payload = JSON.stringify({
         title: message.title || '',
         body: message.body,
+        summary: message.summary,
         url: message.url || '',
       });
-      const meta = { topic, priority: message.priority ?? 3, tags: message.tags };
+      const tags = Array.isArray(message.tags) ? message.tags.join(',') : message.tags;
+      const meta = { topic, priority: message.priority ?? 3, tags };
       const envelope: EncryptedEnvelope = await encryptMessage(payload, recipients, meta);
 
       // RFC 8291 推送 body ≤ 4096 字节，超限发送前直接报错而不是静默失败
@@ -109,7 +117,7 @@ export function createE2EEClient(options: E2EEClientOptions): E2EEClient {
           encrypted: true,
           ...envelope,
           priority: message.priority,
-          tags: message.tags,
+          tags,
         }),
       });
     },

@@ -67,7 +67,7 @@ export interface NotificationHistory {
   body: string;
   created_at: number;
   encrypted: Generated<number>;
-  expires_at: number;
+  expires_at: number | null;
   id: string;
   priority: Generated<number>;
   tags: Generated<string>;
@@ -99,8 +99,10 @@ export interface Passkeys {
 
 export interface Users {
   created_at: Generated<number>;
+  encrypted_history_days: number | null;
   id: string;
   password_hash: string;
+  plain_history_days: number | null;
   role: string;
   username: string;
 }

@@ -59,7 +59,7 @@ Base mode with DHKEM(P-256, HKDF-SHA256), HKDF-SHA256 and AES-256-GCM
 
 1. Fetch recipients from `GET /api/push/:topic/keys`. Each entry contains an
    ID and a P-256 public JWK serialized as a JSON string.
-2. Encode the JSON object containing `title`, `body` and `url` as UTF-8 and
+2. Encode the JSON object containing `title`, `body`, `url` and optional `summary` as UTF-8 and
    compress it with zlib-wrapped DEFLATE.
 3. Seal once per recipient with a fresh HPKE context. Use UTF-8
    `airpost/push/v2` as info. AAD is the UTF-8 output of
@@ -70,6 +70,59 @@ Base mode with DHKEM(P-256, HKDF-SHA256), HKDF-SHA256 and AES-256-GCM
    `/api/push/:topic`. Each recipient contains `device_id` equal to the returned
    ID, plus `enc` (65-byte uncompressed point) and `ct` (ciphertext with tag),
    both encoded as unpadded base64url. HPKE derives the nonce internally.
+
+## Message bodies
+
+Use a string for literal text or an object with a `type` and `content`. JSON
+strings are never automatically interpreted as markup. Both SDK send methods
+and the PWA accept the same message types.
+
+```json
+{
+  "title": "Build report",
+  "summary": "12 tests passed",
+  "body": {"type": "markdown", "content": "**Passed**\n\n- 12 tests"},
+  "tags": ["build", "ci"]
+}
+```
+
+| Body | Example |
+| --- | --- |
+| Text | `"Build finished"` or `{"type":"text","content":"Build finished"}` |
+| Markdown | `{"type":"markdown","content":"**Ready**"}` |
+| JSON | `{"type":"json","content":{"ok":true,"count":12}}` |
+| Code | `{"type":"code","language":"python","content":"print(42)"}` |
+
+JSON content accepts any JSON value directly. Code preserves whitespace and
+the language label is optional. Markdown disables raw HTML and remote images.
+Unknown types received inside encrypted payloads are displayed as JSON.
+
+The optional plain-text `summary` replaces the body preview on the lock screen
+and in history. Without it, JSON and code use a generic notification and
+Markdown uses a simplified preview. For E2EE, include the summary and body
+inside the sealed payload only. Tags are public. Send an array of tags without
+commas or a comma-separated string. The API and SDK normalize arrays to a
+comma-separated string for storage and HPKE authenticated data.
+
+Click a history entry to view or copy the stored history JSON. For encrypted
+messages, the decrypted JSON is available separately on an unlocked device.
+
+## History and retention
+
+Apply migration `0007_history_retention.sql` before publishing the Worker.
+Existing unexpired history and new messages are kept indefinitely by default.
+Each account can set independent limits for ordinary and encrypted messages in
+**设置 → 消息保留期限**. Limits apply from the original send time, including
+existing messages. Expired rows stay hidden even if the policy changes later.
+A daily Cron Trigger at 19:00 UTC (03:00 Hong Kong) deletes up to 80 batches
+of 500 expired rows. Larger backlogs carry over. No cleanup runs on reads.
+
+Authenticated sessions can page through `GET /api/history` using `nextCursor`
+as the next request's `cursor`. Filters include `topic`, `priority`, `encrypted`
+(0 or 1), inclusive `since` and exclusive `until` in Unix seconds. The PWA
+decrypts available messages and searches keywords locally. Searching earlier
+pages downloads those pages. Offline devices learn about policy changes on
+their next sync. Retention cannot revoke copies previously saved elsewhere.
 
 ## Optional encrypted history sync
 
@@ -138,7 +191,7 @@ Create commits with Cocogitto:
 
 ```bash
 cog commit feat "add notification history" history
-cog commit fix "remove expired messages lazily" history
+cog commit fix "purge expired messages on schedule" history
 ```
 
 The equivalent native Git format is `type(scope): description`. Run

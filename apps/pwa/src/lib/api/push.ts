@@ -1,12 +1,13 @@
-import type { EncryptedEnvelope } from '@airpost/sdk';
+import type { EncryptedEnvelope, MessageBody } from '@airpost/sdk';
 import { client, unwrap } from './client';
 
 export function sendPush(
   authToken: string,
   topic: string,
   input: {
+    summary?: string;
     title?: string;
-    body: string;
+    body: MessageBody;
     url?: string;
     priority: number;
     tags?: string;

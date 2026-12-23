@@ -107,6 +107,7 @@ export function estimatePushSize(recipient: HpkeRecipient, meta: PushMeta): numb
       priority: meta.priority,
       tags: meta.tags ?? '',
       created_at: 1700000000,
+      expires_at: 253402300799,
       ...recipient,
     }),
   ).length;

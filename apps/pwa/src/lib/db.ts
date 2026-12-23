@@ -9,6 +9,13 @@ export interface PushNotification {
   tags?: string;
   topic: string;
   created_at: number; // Unix timestamp in seconds
+  expires_at?: number | null;
+  format?: string;
+  language?: string;
+  summary?: string;
+  raw?: string;
+  decryptedJson?: string;
+  e2ee?: boolean;
   encrypted?: number; // 1 表示未能在此设备解密的 E2EE 消息
 }
 

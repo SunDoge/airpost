@@ -16,6 +16,7 @@
   ],
   "license": "MIT",
   "dependencies": {
+    "@airpost/shared": "workspace:*",
     "@hpke/core": "1.10.1"
   }
 }

@@ -1,6 +1,7 @@
 import { sValidator } from '@hono/standard-validator';
 import { batch } from '@sundoge/kysely-d1';
 import { createFactory } from 'hono/factory';
+import { sql } from 'kysely';
 import { match } from 'ts-pattern';
 // @ts-expect-error — no type declarations for this package
 import { generatePushHTTPRequest } from 'webpush-webcrypto';
@@ -10,9 +11,16 @@ import type { PushEnv } from '../types';
 import { loadVapidKeys, priorityToUrgency } from '../utils/vapid';
 
 const factory = createFactory<PushEnv>();
-const HISTORY_RETENTION_SECONDS = 30 * 24 * 60 * 60;
 // RFC 8291 §4: 86-byte header, delimiter and authentication tag.
 const PUSH_PAYLOAD_MAX_BYTES = 4096 - 103;
+
+// Reserve the largest expiration timestamp before committing the message.
+const expiryPlaceholder = 253402300799;
+function withExpiry(payload: string, expiresAt: number | null) {
+  const data = JSON.parse(payload);
+  data.expires_at = expiresAt;
+  return JSON.stringify(data);
+}
 
 function utf8Length(text: string): number {
   return new TextEncoder().encode(text).length;
@@ -118,12 +126,19 @@ export const sendPush = factory.createHandlers(
     const body = c.req.valid('json');
 
     const priority = body.encrypted ? Number(body.priority ?? 3) : Number(body.priority) || 3;
-    const tags = body.tags || '';
+    const tags = Array.isArray(body.tags) ? body.tags.join(',') : body.tags || '';
 
     const notificationId = crypto.randomUUID();
     const createdAt = Math.floor(Date.now() / 1000);
     const keys = await loadVapidKeys(c.env.VAPID_PUBLIC_KEY, c.env.VAPID_SECRET_KEY);
     const { db } = getDb(c.env.DB);
+
+    // A scalar subquery keeps the policy lookup and insert atomic. NULL means forever.
+    const days = body.encrypted ? 'encrypted_history_days' : 'plain_history_days';
+    const expiry = db
+      .selectFrom('users')
+      .select(sql<number | null>`${createdAt} + ${sql.ref(days)} * 86400`.as('expiry'))
+      .where('id', '=', ownerId);
 
     const devices = db
       .selectFrom('devices')
@@ -152,11 +167,16 @@ export const sendPush = factory.createHandlers(
         );
       }
       // 拒绝同请求中携带明文字段，防止发送端误把内容泄露给服务器
-      if (body.title || body.body || body.url) {
+      if (
+        body.title !== undefined ||
+        body.body !== undefined ||
+        body.url !== undefined ||
+        body.summary !== undefined
+      ) {
         return c.json(
           {
             code: 'invalid_params' as const,
-            msg: 'Plaintext fields (title/body/url) are not allowed in an encrypted push',
+            msg: 'Plaintext fields (title/body/url/summary) are not allowed in an encrypted push',
           },
           400,
         );
@@ -193,6 +213,7 @@ export const sendPush = factory.createHandlers(
             priority,
             tags,
             created_at: createdAt,
+            expires_at: expiryPlaceholder,
             v,
             ...recipient,
           }),
@@ -214,7 +235,7 @@ export const sendPush = factory.createHandlers(
         recipients,
       });
 
-      await db
+      const stored = await db
         .insertInto('notification_history')
         .values({
           id: notificationId,
@@ -227,9 +248,10 @@ export const sendPush = factory.createHandlers(
           tags,
           encrypted: 1,
           created_at: createdAt,
-          expires_at: createdAt + HISTORY_RETENTION_SECONDS,
+          expires_at: expiry,
         })
-        .execute();
+        .returning('expires_at')
+        .executeTakeFirstOrThrow();
 
       const pushableDevices = targetDevices.filter((d) => pushPayloads.has(d.id));
 
@@ -238,7 +260,7 @@ export const sendPush = factory.createHandlers(
           db,
           pushableDevices,
           keys,
-          (device) => pushPayloads.get(device.id) ?? null,
+          (device) => withExpiry(pushPayloads.get(device.id)!, stored.expires_at),
           priority,
         ),
       );
@@ -251,8 +273,8 @@ export const sendPush = factory.createHandlers(
 
     // ===== 明文推送（原有逻辑） =====
     const title = body.title || '';
-    const bodyText = body.body;
-    if (!bodyText) {
+    const message = { body: body.body, summary: body.summary };
+    if (!body.body) {
       return c.json({ code: 'invalid_params' as const, msg: 'body is required' }, 400);
     }
     const url = body.url || '';
@@ -261,12 +283,13 @@ export const sendPush = factory.createHandlers(
       owner_id: ownerId,
       id: notificationId,
       title,
-      body: bodyText,
+      ...message,
       url,
       priority,
       tags,
       topic,
       created_at: createdAt,
+      expires_at: expiryPlaceholder,
     });
     if (utf8Length(pushPayload) > PUSH_PAYLOAD_MAX_BYTES) {
       return c.json(
@@ -275,24 +298,28 @@ export const sendPush = factory.createHandlers(
       );
     }
 
-    const storeHistory = db.insertInto('notification_history').values({
-      id: notificationId,
-      user_id: ownerId,
-      topic,
-      title,
-      body: bodyText,
-      url,
-      priority,
-      tags,
-      created_at: createdAt,
-      expires_at: createdAt + HISTORY_RETENTION_SECONDS,
-    });
-    const [targets] = await batch(c.env.DB, [devices, storeHistory]);
+    const storeHistory = db
+      .insertInto('notification_history')
+      .values({
+        id: notificationId,
+        user_id: ownerId,
+        topic,
+        title,
+        body: JSON.stringify(message),
+        url,
+        priority,
+        tags,
+        created_at: createdAt,
+        expires_at: expiry,
+      })
+      .returning('expires_at');
+    const [targets, stored] = await batch(c.env.DB, [devices, storeHistory]);
+    const timedPayload = withExpiry(pushPayload, stored.rows[0].expires_at);
     const targetDevices = targets.rows;
 
     // 推送在后台执行，不阻塞响应
     c.executionCtx.waitUntil(
-      sendNotificationsInBackground(db, targetDevices, keys, () => pushPayload, priority),
+      sendNotificationsInBackground(db, targetDevices, keys, () => timedPayload, priority),
     );
 
     return c.json({

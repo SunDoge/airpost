@@ -30,8 +30,9 @@
     const topic = appState.sendTopic || 'default';
 
     const payload = {
+      summary: appState.sendSummary.trim() || undefined,
       title: appState.sendTitle || undefined,
-      body: appState.sendBody || 'Hello from terminal!',
+      body: appState.draftBody || 'Hello from terminal!',
       url: appState.sendUrl || undefined,
       priority: appState.sendPriority !== 3 ? appState.sendPriority : undefined,
       tags: appState.sendTags || undefined,
@@ -62,15 +63,32 @@
       {/each}
     </select>
   </label>
-  <label>标题<Input placeholder="可选" bind:value={appState.sendTitle} /></label>
+  <div class="grid grid-cols-[minmax(0,1fr)_8rem] gap-3">
+    <label>标题<Input placeholder="可选" bind:value={appState.sendTitle} /></label>
+    <label>正文格式
+      <select class="h-9 py-1" bind:value={appState.sendFormat}>
+        <option value="text">纯文本</option>
+        <option value="markdown">Markdown</option>
+        <option value="json">JSON</option>
+        <option value="code">代码</option>
+      </select>
+    </label>
+  </div>
+  {#if appState.sendFormat === 'code'}
+    <label>代码语言<Input maxlength={40} placeholder="例如 python（可选）" bind:value={appState.sendLanguage} /></label>
+  {/if}
   <label>
     正文<Textarea
-      class="min-h-28"
+      class={appState.sendFormat === "json" || appState.sendFormat === "code" ? "min-h-36 font-mono" : "min-h-28"}
       required
       placeholder="输入推送内容…"
       bind:value={appState.sendBody}
     />
   </label>
+  {#if appState.sendFormat === 'json' && appState.sendBody && !appState.draftBody}
+    <p role="alert" class="text-destructive">请输入有效的 JSON，例如 {"{\"status\":\"ok\"}"}。</p>
+  {/if}
+  <label>通知摘要<Input placeholder="可选，显示在锁屏通知中" bind:value={appState.sendSummary} /></label>
   <div class="grid gap-4 sm:grid-cols-2">
     <label>
       跳转链接<Input type="url" placeholder="留空时打开 Airpost 消息历史" bind:value={appState.sendUrl} />
@@ -95,10 +113,10 @@
   </div>
   <p>
     {appState.sendEncrypted
-      ? '标题、正文和链接在本机加密。开启密钥同步后，各设备解锁即可阅读。主题和标签仍对服务器可见。'
+      ? '标题、正文、摘要和链接在本机加密。开启密钥同步后，各设备解锁即可阅读。主题和标签仍对服务器可见。'
       : '普通推送的内容对服务器可见。'}
   </p>
-  <Button type="submit" class="h-11" disabled={appState.isSending || !appState.sendBody.trim()}>
+  <Button type="submit" class="h-11" disabled={appState.isSending || !appState.sendBody.trim() || !appState.draftBody}>
     {appState.isSending ? '正在发送…' : '立即发送'}
   </Button>
   {#if appState.sendStatus.message}
@@ -115,9 +133,13 @@
   {:else}
     <h2>curl 命令行集成</h2>
     <p>在设置中创建推送 Token，并将它设为终端环境变量 <code>AIRPOST_TOKEN</code>。复制的命令不含密钥。</p>
+    {#if !appState.draftBody && appState.sendFormat === 'json'}
+      <p>填写有效的 JSON 后可复制命令。</p>
+    {:else}
     <pre>{curlCommand}</pre>
     <Button variant="outline" onclick={() => copyText(curlCommand)}>
       {isCopied ? '已复制' : '复制命令'}
     </Button>
+    {/if}
   {/if}
 </section>
