@@ -1,4 +1,5 @@
 import { sValidator } from '@hono/standard-validator';
+import { batch } from '@sundoge/kysely-d1';
 import { createFactory } from 'hono/factory';
 import { match } from 'ts-pattern';
 // @ts-expect-error — no type declarations for this package
@@ -124,13 +125,12 @@ export const sendPush = factory.createHandlers(
     const keys = await loadVapidKeys(c.env.VAPID_PUBLIC_KEY, c.env.VAPID_SECRET_KEY);
     const { db } = getDb(c.env.DB);
 
-    const targetDevices = await db
+    const devices = db
       .selectFrom('devices')
       .innerJoin('device_topics', 'devices.id', 'device_topics.device_id')
       .select(['devices.id', 'devices.name', 'devices.endpoint', 'devices.subscription'])
       .where('devices.user_id', '=', ownerId)
-      .where('device_topics.topic', '=', topic)
-      .execute();
+      .where('device_topics.topic', '=', topic);
 
     // ===== E2EE 加密推送：服务端只见密文，只做归属校验、入库与透传 =====
     if (body.encrypted === true) {
@@ -155,11 +155,13 @@ export const sendPush = factory.createHandlers(
         );
       }
 
-      const account = await db
+      const accountQuery = db
         .selectFrom('account_keys')
         .select('key_id')
-        .where('user_id', '=', ownerId)
-        .executeTakeFirst();
+        .where('user_id', '=', ownerId);
+      const [targets, accounts] = await batch(c.env.DB, [devices, accountQuery]);
+      const targetDevices = targets.rows;
+      const account = accounts.rows[0];
       if (account && (recipients.length !== 1 || recipients[0].device_id !== account.key_id)) {
         return c.json(
           { code: 'invalid_params' as const, msg: 'Refresh the account encryption key and retry' },
@@ -269,21 +271,20 @@ export const sendPush = factory.createHandlers(
       );
     }
 
-    await db
-      .insertInto('notification_history')
-      .values({
-        id: notificationId,
-        user_id: ownerId,
-        topic,
-        title,
-        body: bodyText,
-        url,
-        priority,
-        tags,
-        created_at: createdAt,
-        expires_at: createdAt + HISTORY_RETENTION_SECONDS,
-      })
-      .execute();
+    const storeHistory = db.insertInto('notification_history').values({
+      id: notificationId,
+      user_id: ownerId,
+      topic,
+      title,
+      body: bodyText,
+      url,
+      priority,
+      tags,
+      created_at: createdAt,
+      expires_at: createdAt + HISTORY_RETENTION_SECONDS,
+    });
+    const [targets] = await batch(c.env.DB, [devices, storeHistory]);
+    const targetDevices = targets.rows;
 
     // 推送在后台执行，不阻塞响应
     c.executionCtx.waitUntil(

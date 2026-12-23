@@ -1,4 +1,5 @@
 import { sValidator } from '@hono/standard-validator';
+import { batch } from '@sundoge/kysely-d1';
 import { Hono } from 'hono';
 import * as v from 'valibot';
 import { getDb } from '../db';
@@ -26,17 +27,16 @@ export const accountKeys = new Hono<AuthEnv>()
   .get('/', async (c) => {
     const { db } = getDb(c.env.DB);
     const uid = c.var.user.id;
-    const account = await db
-      .selectFrom('account_keys')
-      .selectAll()
-      .where('user_id', '=', uid)
-      .executeTakeFirst();
-    const credentials = await db
+    const account = db.selectFrom('account_keys').selectAll().where('user_id', '=', uid);
+    const credentials = db
       .selectFrom('passkeys')
       .select(['id', 'master_wrap', 'name', 'rp_id'])
-      .where('user_id', '=', uid)
-      .execute();
-    return c.json({ code: 'ok' as const, data: { account: account ?? null, credentials } });
+      .where('user_id', '=', uid);
+    const [keys, passkeys] = await batch(c.env.DB, [account, credentials]);
+    return c.json({
+      code: 'ok' as const,
+      data: { account: keys.rows[0] ?? null, credentials: passkeys.rows },
+    });
   })
   .post(
     '/',
