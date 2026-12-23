@@ -439,12 +439,10 @@ export class WebPushState {
             if (!row.encrypted) return row;
             try {
               const envelope: EncryptedEnvelope = JSON.parse(row.body);
-              const privateKey = envelope.key_id
-                ? account?.keyId === envelope.key_id
-                  ? account.privateKey
-                  : undefined
-                : device?.privateKey;
-              if (!privateKey)
+              if (envelope.v !== 2)
+                return { ...row, title: '', url: '', body: '🔒 不支持旧版加密消息', encrypted: 1 };
+              const identity = envelope.key_id ? account : device;
+              if (!identity || identity.keyId !== envelope.key_id)
                 return {
                   ...row,
                   title: '',
@@ -452,7 +450,7 @@ export class WebPushState {
                   body: envelope.key_id ? '🔒 请在设置中解锁加密消息' : '🔒 仅原设备可解密',
                   encrypted: 1,
                 };
-              const content = JSON.parse(await decryptMessage(envelope, privateKey));
+              const content = JSON.parse(await decryptMessage(envelope, identity, row));
               return {
                 ...row,
                 title: content.title || '',
@@ -510,6 +508,7 @@ export class WebPushState {
           return;
         }
 
+        const meta = { topic, priority: this.sendPriority, tags: this.sendTags || '' };
         const envelope = await encryptMessage(
           JSON.stringify({
             title: this.sendTitle || '',
@@ -517,16 +516,11 @@ export class WebPushState {
             url: this.sendUrl || '',
           }),
           recipients,
+          meta,
         );
 
         // RFC 8291 推送 body ≤ 4096 字节，发送前明确报错而不是静默失败
-        if (
-          !fitsPushLimit(envelope, {
-            topic,
-            priority: this.sendPriority,
-            tags: this.sendTags || '',
-          })
-        ) {
+        if (!fitsPushLimit(envelope, meta)) {
           this.sendStatus = {
             success: false,
             message: '❌ 加密后超出 Web Push 4KB 上限，请缩短正文或标题。',
@@ -535,8 +529,7 @@ export class WebPushState {
         }
 
         const result = await pushApi.sendEncryptedPush(this.sessionToken, topic, {
-          epk: envelope.epk,
-          recipients: envelope.recipients,
+          ...envelope,
           priority: this.sendPriority,
           tags: this.sendTags || undefined,
         });

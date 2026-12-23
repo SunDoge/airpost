@@ -11,8 +11,8 @@ import { loadVapidKeys, priorityToUrgency } from '../utils/vapid';
 
 const factory = createFactory<PushEnv>();
 const HISTORY_RETENTION_SECONDS = 30 * 24 * 60 * 60;
-// RFC 8291: 推送 body 密文 ≤ 4096 字节，aes128gcm 外层封装占 36 字节
-const PUSH_PAYLOAD_MAX_BYTES = 4096 - 36;
+// RFC 8291 §4: 86-byte header, delimiter and authentication tag.
+const PUSH_PAYLOAD_MAX_BYTES = 4096 - 103;
 
 function utf8Length(text: string): number {
   return new TextEncoder().encode(text).length;
@@ -115,9 +115,9 @@ export const sendPush = factory.createHandlers(
     if (!topic) {
       return c.json({ code: 'invalid_params' as const, msg: 'Topic parameter is required' }, 400);
     }
-    const body = c.req.valid('json') as any;
+    const body = c.req.valid('json');
 
-    const priority = Number(body.priority) || 3;
+    const priority = body.encrypted ? Number(body.priority ?? 3) : Number(body.priority) || 3;
     const tags = body.tags || '';
 
     const notificationId = crypto.randomUUID();
@@ -134,13 +134,20 @@ export const sendPush = factory.createHandlers(
 
     // ===== E2EE 加密推送：服务端只见密文，只做归属校验、入库与透传 =====
     if (body.encrypted === true) {
-      const epk = body.epk;
-      const recipients: Array<{ device_id: string; iv: string; ct: string }> =
-        body.recipients || [];
-
-      if (!epk || recipients.length === 0) {
+      const { v, recipients } = body;
+      if (
+        v !== 2 ||
+        !recipients?.length ||
+        new Set(recipients.map((r) => r.device_id)).size !== recipients.length ||
+        !Number.isInteger(priority) ||
+        priority < 1 ||
+        priority > 5
+      ) {
         return c.json(
-          { code: 'invalid_params' as const, msg: 'Encrypted push requires epk and recipients' },
+          {
+            code: 'invalid_params' as const,
+            msg: 'Expected HPKE v2, unique recipients and priority 1–5',
+          },
           400,
         );
       }
@@ -186,9 +193,8 @@ export const sendPush = factory.createHandlers(
             priority,
             tags,
             created_at: createdAt,
-            epk,
-            iv: recipient.iv,
-            ct: recipient.ct,
+            v,
+            ...recipient,
           }),
         );
       }
@@ -204,9 +210,7 @@ export const sendPush = factory.createHandlers(
 
       const envelope = JSON.stringify({
         key_id: account?.key_id,
-        v: 1,
-        alg: 'ecdh-p256+hkdf-sha256+aes-256-gcm+deflate',
-        epk,
+        v,
         recipients,
       });
 

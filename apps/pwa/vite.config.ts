@@ -34,6 +34,8 @@ export default defineConfig({
       },
 
       injectManifest: {
+        // Bundle HPKE’s optional runtime imports for classic service workers.
+        rollupFormat: 'iife',
         globPatterns: ['**/*.{js,css,html,svg,png,ico}'],
       },
 

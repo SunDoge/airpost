@@ -93,12 +93,11 @@ export function createE2EEClient(options: E2EEClientOptions): E2EEClient {
         body: message.body,
         url: message.url || '',
       });
-      const envelope: EncryptedEnvelope = await encryptMessage(payload, recipients);
+      const meta = { topic, priority: message.priority ?? 3, tags: message.tags };
+      const envelope: EncryptedEnvelope = await encryptMessage(payload, recipients, meta);
 
       // RFC 8291 推送 body ≤ 4096 字节，超限发送前直接报错而不是静默失败
-      if (
-        !fitsPushLimit(envelope, { topic, priority: message.priority ?? 3, tags: message.tags })
-      ) {
+      if (!fitsPushLimit(envelope, meta)) {
         throw new Error(
           'Encrypted message exceeds the 4KB Web Push size limit. Shorten the message body.',
         );
@@ -108,8 +107,7 @@ export function createE2EEClient(options: E2EEClientOptions): E2EEClient {
         method: 'POST',
         body: JSON.stringify({
           encrypted: true,
-          epk: envelope.epk,
-          recipients: envelope.recipients,
+          ...envelope,
           priority: message.priority,
           tags: message.tags,
         }),

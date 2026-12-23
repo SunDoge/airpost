@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { decryptPayload } from '@airpost/sdk';
+import { decryptMessage } from '@airpost/sdk';
 import {
   cleanupOutdatedCaches,
   createHandlerBoundToURL,
@@ -50,7 +50,13 @@ async function handlePush(event: PushEvent) {
     try {
       const identity = await db.e2eeKeys.get((data.key_id ? 'account:' : 'device:') + uid);
       if (!identity || identity.keyId !== data.key_id) throw new Error('Key unavailable');
-      content = JSON.parse(await decryptPayload(data, identity.privateKey));
+      content = JSON.parse(
+        await decryptMessage(
+          { v: data.v, key_id: data.key_id, recipients: [data] },
+          identity,
+          data,
+        ),
+      );
     } catch {
       locked = true;
       content = {

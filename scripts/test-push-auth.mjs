@@ -1,7 +1,7 @@
 // Run against an empty, disposable local Wrangler database only.
 import assert from 'node:assert/strict';
 import { createE2EEClient } from '../pkgs/sdk/src/client.ts';
-import { decryptMessage, generateIdentityKeyPair } from '../pkgs/sdk/src/crypto.ts';
+import { decryptMessage, encryptMessage, generateIdentityKeyPair } from '../pkgs/sdk/src/crypto.ts';
 
 const baseUrl = `http://localhost:${Number(process.env.AIRPOST_TEST_PORT || 8796)}`;
 async function request(path, token, json, status = 200, method = json ? 'POST' : 'GET') {
@@ -77,10 +77,38 @@ const history = await request('history', session);
 assert.ok(!JSON.stringify(history).includes(token));
 const row = history.find((entry) => entry.id === sent.id);
 assert.equal(row.encrypted, 1);
-const decrypted = await decryptMessage(JSON.parse(row.body), pair.privateKey);
+const deviceEnvelope = JSON.parse(row.body);
+assert.equal(deviceEnvelope.v, 2);
+assert.deepEqual(Object.keys(deviceEnvelope.recipients[0]).sort(), ['ct', 'device_id', 'enc']);
+await request(
+  'push/default',
+  token,
+  {
+    encrypted: true,
+    v: 1,
+    epk: 'legacy',
+    recipients: [{ device_id: device.id, iv: 'legacy', ct: 'legacy' }],
+  },
+  400,
+);
+await assert.rejects(decryptMessage({ ...deviceEnvelope, v: 1 }, pair, row), /Unsupported/);
+for (const change of [{ topic: 'other' }, { priority: 5 }, { tags: 'changed' }]) {
+  await assert.rejects(decryptMessage(deviceEnvelope, pair, { ...row, ...change }), /HPKE/);
+}
+const decrypted = await decryptMessage(deviceEnvelope, pair, row);
 assert.equal(JSON.parse(decrypted).body, 'private');
 // Opaque fixtures exercise server ownership, concurrency and delivery only.
 const account = await generateIdentityKeyPair();
+const both = await encryptMessage(
+  'multi',
+  [pair, account].map((key) => ({
+    deviceId: crypto.randomUUID(),
+    publicKeyJwk: key.publicKeyJwk,
+  })),
+  row,
+);
+assert.notEqual(both.recipients[0].enc, both.recipients[1].enc);
+for (const key of [pair, account]) assert.equal(await decryptMessage(both, key, row), 'multi');
 const setupKey = {
   user_id: user.id,
   password,
@@ -100,11 +128,12 @@ assert.deepEqual(await sdk.listDevices('default'), [
 await request('push/default', token, { encrypted: true, ...JSON.parse(row.body) }, 400);
 const synced = await sdk.sendEncrypted('default', { body: 'account message' });
 const records = await request('history', session);
-const envelope = JSON.parse(records.find((entry) => entry.id === synced.id).body);
+const syncedRow = records.find((entry) => entry.id === synced.id);
+const envelope = JSON.parse(syncedRow.body);
 assert.equal(envelope.key_id, setupKey.key_id);
 assert.equal(envelope.recipients.length, 1);
 assert.equal(
-  JSON.parse(await decryptMessage(envelope, account.privateKey)).body,
+  JSON.parse(await decryptMessage(envelope, account, syncedRow)).body,
   'account message',
 );
 assert.equal(records.find((entry) => entry.id === sent.id).body, row.body);

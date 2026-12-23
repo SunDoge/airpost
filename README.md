@@ -45,13 +45,39 @@ for `sendEncrypted()`. Older clients using `/api/devices` require a login sessio
 Topic, priority and tags remain visible to the server with E2EE. Device keys stay
 on the originating browser.
 
+## HPKE encrypted pushes
+
+Upgrade the Worker, SDK and installed PWAs together. Activate the new service
+worker on every device. The v2 release rejects v1 encrypted pushes and cannot
+decrypt v1 history. Save any important old messages before upgrading. Existing
+P-256 keys, passkeys and recovery codes still work. No D1 schema change is
+needed for HPKE. Plaintext pushes are unchanged.
+
+The SDK's `sendEncrypted()` uses [RFC 9180](https://www.rfc-editor.org/rfc/rfc9180)
+Base mode with DHKEM(P-256, HKDF-SHA256), HKDF-SHA256 and AES-256-GCM
+(IDs 0x0010, 0x0001, 0x0002). For other clients:
+
+1. Fetch recipients from `GET /api/push/:topic/keys`. Each entry contains an
+   ID and a P-256 public JWK serialized as a JSON string.
+2. Encode the JSON object containing `title`, `body` and `url` as UTF-8 and
+   compress it with zlib-wrapped DEFLATE.
+3. Seal once per recipient with a fresh HPKE context. Use UTF-8
+   `airpost/push/v2` as info. AAD is the UTF-8 output of
+   `JSON.stringify([topic, priority, tags, recipient.id])` with the decoded
+   topic, an integer priority from 1 to 5 (default 3) and string tags (default
+   empty). The metadata is public. Base mode does not authenticate the sender.
+4. POST `encrypted: true`, `v: 2`, `priority`, `tags` and `recipients` to
+   `/api/push/:topic`. Each recipient contains `device_id` equal to the returned
+   ID, plus `enc` (65-byte uncompressed point) and `ct` (ciphertext with tag),
+   both encoded as unpadded base64url. HPKE derives the nonce internally.
+
 ## Optional encrypted history sync
 
 Apply migration `0006_account_keys.sql` before deploying and update the PWA on
 each device. In **设置 → 加密消息同步**, generate the recovery code, save it in
 a password manager and confirm with the account password. Each account has its
 own key. The SDK automatically encrypts new encrypted messages once for that
-key. Ordinary pushes still contain plaintext. Older encrypted messages keep
+key. Ordinary pushes still contain plaintext. Earlier v2 messages keep
 their original device recipients. The upgrade clears unscoped cached history
 and matches old browser keys to registered device public keys.
 
