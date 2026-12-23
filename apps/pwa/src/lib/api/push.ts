@@ -50,3 +50,14 @@ export function sendEncryptedPush(
     ),
   );
 }
+
+export function listRecipientKeys(token: string, topic: string) {
+  return unwrap(
+    client.api.push[':topic'].keys.$get(
+      { param: { topic } },
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    ),
+  );
+}

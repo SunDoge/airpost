@@ -5,10 +5,10 @@ import { match } from 'ts-pattern';
 import { generatePushHTTPRequest } from 'webpush-webcrypto';
 import { type Database, getDb } from '../db';
 import { sendSchema } from '../schemas';
-import type { AuthEnv } from '../types';
+import type { PushEnv } from '../types';
 import { loadVapidKeys, priorityToUrgency } from '../utils/vapid';
 
-const factory = createFactory<AuthEnv>();
+const factory = createFactory<PushEnv>();
 const HISTORY_RETENTION_SECONDS = 30 * 24 * 60 * 60;
 // RFC 8291: 推送 body 密文 ≤ 4096 字节，aes128gcm 外层封装占 36 字节
 const PUSH_PAYLOAD_MAX_BYTES = 4096 - 36;
@@ -81,168 +81,218 @@ async function sendNotificationsInBackground(
   }
 }
 
-export const sendPush = factory.createHandlers(sValidator('json', sendSchema), async (c) => {
-  const user = c.var.user;
-  const topic = c.req.param('topic');
-  if (!topic) {
-    return c.json({ code: 'invalid_params' as const, msg: 'Topic parameter is required' }, 400);
-  }
-  const body = c.req.valid('json') as any;
-
-  const priority = Number(body.priority) || 3;
-  const tags = body.tags || '';
-
-  const notificationId = crypto.randomUUID();
-  const createdAt = Math.floor(Date.now() / 1000);
-  const keys = await loadVapidKeys(c.env.VAPID_PUBLIC_KEY, c.env.VAPID_SECRET_KEY);
+export const listRecipientKeys = factory.createHandlers(async (c) => {
   const { db } = getDb(c.env.DB);
-
-  const targetDevices = await db
+  c.header('Cache-Control', 'no-store');
+  // One virtual recipient keeps the original SDK envelope format.
+  const account = await db
+    .selectFrom('account_keys')
+    .select(['key_id as id', 'public_key as e2ee_public_key'])
+    .where('user_id', '=', c.var.ownerId)
+    .executeTakeFirst();
+  if (account) return c.json({ code: 'ok' as const, data: [account] });
+  const data = await db
     .selectFrom('devices')
-    .innerJoin('device_topics', 'devices.id', 'device_topics.device_id')
-    .select(['devices.id', 'devices.name', 'devices.endpoint', 'devices.subscription'])
-    .where('devices.user_id', '=', user.id)
-    .where('device_topics.topic', '=', topic)
+    .innerJoin('device_topics', 'device_topics.device_id', 'devices.id')
+    .select(['devices.id', 'devices.e2ee_public_key'])
+    .where('devices.user_id', '=', c.var.ownerId)
+    .where('device_topics.topic', '=', c.req.param('topic')!)
+    .where('devices.e2ee_public_key', 'is not', null)
     .execute();
+  return c.json({ code: 'ok' as const, data });
+});
 
-  // ===== E2EE 加密推送：服务端只见密文，只做归属校验、入库与透传 =====
-  if (body.encrypted === true) {
-    const epk = body.epk;
-    const recipients: Array<{ device_id: string; iv: string; ct: string }> = body.recipients || [];
-
-    if (!epk || recipients.length === 0) {
-      return c.json(
-        { code: 'invalid_params' as const, msg: 'Encrypted push requires epk and recipients' },
-        400,
-      );
+// Avoid echoing submitted JSON (including a possible token) in validation errors.
+export const sendPush = factory.createHandlers(
+  sValidator('json', sendSchema, (result, c) => {
+    if (!result.success)
+      return c.json({ code: 'invalid_params' as const, msg: 'Invalid push payload' }, 400);
+  }),
+  async (c) => {
+    const ownerId = c.var.ownerId;
+    const topic = c.req.param('topic');
+    if (!topic) {
+      return c.json({ code: 'invalid_params' as const, msg: 'Topic parameter is required' }, 400);
     }
-    // 拒绝同请求中携带明文字段，防止发送端误把内容泄露给服务器
-    if (body.title || body.body || body.url) {
-      return c.json(
-        {
-          code: 'invalid_params' as const,
-          msg: 'Plaintext fields (title/body/url) are not allowed in an encrypted push',
-        },
-        400,
-      );
-    }
+    const body = c.req.valid('json') as any;
 
-    const recipientMap = new Map(recipients.map((r) => [r.device_id, r]));
+    const priority = Number(body.priority) || 3;
+    const tags = body.tags || '';
 
-    // 先构建每设备 payload 并做 4KB 预检，超限在入库前明确拒绝
-    const pushPayloads = new Map<string, string>();
-    for (const device of targetDevices) {
-      const recipient = recipientMap.get(device.id);
-      if (!recipient) continue;
-      pushPayloads.set(
-        device.id,
-        JSON.stringify({
+    const notificationId = crypto.randomUUID();
+    const createdAt = Math.floor(Date.now() / 1000);
+    const keys = await loadVapidKeys(c.env.VAPID_PUBLIC_KEY, c.env.VAPID_SECRET_KEY);
+    const { db } = getDb(c.env.DB);
+
+    const targetDevices = await db
+      .selectFrom('devices')
+      .innerJoin('device_topics', 'devices.id', 'device_topics.device_id')
+      .select(['devices.id', 'devices.name', 'devices.endpoint', 'devices.subscription'])
+      .where('devices.user_id', '=', ownerId)
+      .where('device_topics.topic', '=', topic)
+      .execute();
+
+    // ===== E2EE 加密推送：服务端只见密文，只做归属校验、入库与透传 =====
+    if (body.encrypted === true) {
+      const epk = body.epk;
+      const recipients: Array<{ device_id: string; iv: string; ct: string }> =
+        body.recipients || [];
+
+      if (!epk || recipients.length === 0) {
+        return c.json(
+          { code: 'invalid_params' as const, msg: 'Encrypted push requires epk and recipients' },
+          400,
+        );
+      }
+      // 拒绝同请求中携带明文字段，防止发送端误把内容泄露给服务器
+      if (body.title || body.body || body.url) {
+        return c.json(
+          {
+            code: 'invalid_params' as const,
+            msg: 'Plaintext fields (title/body/url) are not allowed in an encrypted push',
+          },
+          400,
+        );
+      }
+
+      const account = await db
+        .selectFrom('account_keys')
+        .select('key_id')
+        .where('user_id', '=', ownerId)
+        .executeTakeFirst();
+      if (account && (recipients.length !== 1 || recipients[0].device_id !== account.key_id)) {
+        return c.json(
+          { code: 'invalid_params' as const, msg: 'Refresh the account encryption key and retry' },
+          400,
+        );
+      }
+      const recipientMap = new Map(recipients.map((r) => [r.device_id, r]));
+
+      // 先构建每设备 payload 并做 4KB 预检，超限在入库前明确拒绝
+      const pushPayloads = new Map<string, string>();
+      for (const device of targetDevices) {
+        const recipient = recipientMap.get(account?.key_id ?? device.id);
+        if (!recipient) continue;
+        pushPayloads.set(
+          device.id,
+          JSON.stringify({
+            owner_id: ownerId,
+            id: notificationId,
+            encrypted: true,
+            key_id: account?.key_id,
+            topic,
+            priority,
+            tags,
+            created_at: createdAt,
+            epk,
+            iv: recipient.iv,
+            ct: recipient.ct,
+          }),
+        );
+      }
+      if ([...pushPayloads.values()].some((p) => utf8Length(p) > PUSH_PAYLOAD_MAX_BYTES)) {
+        return c.json(
+          {
+            code: 'payload_too_large' as const,
+            msg: 'Push payload exceeds the 4KB Web Push limit',
+          },
+          400,
+        );
+      }
+
+      const envelope = JSON.stringify({
+        key_id: account?.key_id,
+        v: 1,
+        alg: 'ecdh-p256+hkdf-sha256+aes-256-gcm+deflate',
+        epk,
+        recipients,
+      });
+
+      await db
+        .insertInto('notification_history')
+        .values({
           id: notificationId,
-          encrypted: true,
+          user_id: ownerId,
           topic,
+          title: '',
+          body: envelope,
+          url: '',
           priority,
           tags,
+          encrypted: 1,
           created_at: createdAt,
-          epk,
-          iv: recipient.iv,
-          ct: recipient.ct,
-        }),
+          expires_at: createdAt + HISTORY_RETENTION_SECONDS,
+        })
+        .execute();
+
+      const pushableDevices = targetDevices.filter((d) => pushPayloads.has(d.id));
+
+      c.executionCtx.waitUntil(
+        sendNotificationsInBackground(
+          db,
+          pushableDevices,
+          keys,
+          (device) => pushPayloads.get(device.id) ?? null,
+          priority,
+        ),
       );
+
+      return c.json({
+        code: 'ok' as const,
+        data: { id: notificationId, sent: pushableDevices.length },
+      });
     }
-    if ([...pushPayloads.values()].some((p) => utf8Length(p) > PUSH_PAYLOAD_MAX_BYTES)) {
+
+    // ===== 明文推送（原有逻辑） =====
+    const title = body.title || '';
+    const bodyText = body.body;
+    if (!bodyText) {
+      return c.json({ code: 'invalid_params' as const, msg: 'body is required' }, 400);
+    }
+    const url = body.url || '';
+
+    const pushPayload = JSON.stringify({
+      owner_id: ownerId,
+      id: notificationId,
+      title,
+      body: bodyText,
+      url,
+      priority,
+      tags,
+      topic,
+      created_at: createdAt,
+    });
+    if (utf8Length(pushPayload) > PUSH_PAYLOAD_MAX_BYTES) {
       return c.json(
         { code: 'payload_too_large' as const, msg: 'Push payload exceeds the 4KB Web Push limit' },
         400,
       );
     }
 
-    const envelope = JSON.stringify({
-      v: 1,
-      alg: 'ecdh-p256+hkdf-sha256+aes-256-gcm+deflate',
-      epk,
-      recipients,
-    });
-
     await db
       .insertInto('notification_history')
       .values({
         id: notificationId,
-        user_id: user.id,
+        user_id: ownerId,
         topic,
-        title: '',
-        body: envelope,
-        url: '',
+        title,
+        body: bodyText,
+        url,
         priority,
         tags,
-        encrypted: 1,
         created_at: createdAt,
         expires_at: createdAt + HISTORY_RETENTION_SECONDS,
       })
       .execute();
 
-    const pushableDevices = targetDevices.filter((d) => recipientMap.has(d.id));
-
+    // 推送在后台执行，不阻塞响应
     c.executionCtx.waitUntil(
-      sendNotificationsInBackground(
-        db,
-        pushableDevices,
-        keys,
-        (device) => pushPayloads.get(device.id) ?? null,
-        priority,
-      ),
+      sendNotificationsInBackground(db, targetDevices, keys, () => pushPayload, priority),
     );
 
     return c.json({
       code: 'ok' as const,
-      data: { id: notificationId, sent: pushableDevices.length },
+      data: { id: notificationId, sent: targetDevices.length },
     });
-  }
-
-  // ===== 明文推送（原有逻辑） =====
-  const title = body.title || '';
-  const bodyText = body.body;
-  if (!bodyText) {
-    return c.json({ code: 'invalid_params' as const, msg: 'body is required' }, 400);
-  }
-  const url = body.url || '';
-
-  const pushPayload = JSON.stringify({
-    id: notificationId,
-    title,
-    body: bodyText,
-    url,
-    priority,
-    tags,
-    topic,
-    created_at: createdAt,
-  });
-  if (utf8Length(pushPayload) > PUSH_PAYLOAD_MAX_BYTES) {
-    return c.json(
-      { code: 'payload_too_large' as const, msg: 'Push payload exceeds the 4KB Web Push limit' },
-      400,
-    );
-  }
-
-  await db
-    .insertInto('notification_history')
-    .values({
-      id: notificationId,
-      user_id: user.id,
-      topic,
-      title,
-      body: bodyText,
-      url,
-      priority,
-      tags,
-      created_at: createdAt,
-      expires_at: createdAt + HISTORY_RETENTION_SECONDS,
-    })
-    .execute();
-
-  // 推送在后台执行，不阻塞响应
-  c.executionCtx.waitUntil(
-    sendNotificationsInBackground(db, targetDevices, keys, () => pushPayload, priority),
-  );
-
-  return c.json({ code: 'ok' as const, data: { id: notificationId, sent: targetDevices.length } });
-});
+  },
+);

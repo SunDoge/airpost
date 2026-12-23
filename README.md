@@ -18,6 +18,54 @@ Device management, push messages, notification history, and account settings in 
 | --- | --- |
 | <img src="docs/screenshots/history.png" alt="Notification history with topic and priority filters" width="360" /> | <img src="docs/screenshots/settings.png" alt="Account settings and API token management" width="360" /> |
 
+## Push tokens
+
+Apply migration `0005_push_token_scope.sql` before updating the Worker.
+Create a token in **设置 → 推送 Token** and save it when shown. Choose a
+single topic (default: `default`) or explicitly select all topics. Existing
+tokens keep all-topic delivery. Deleting a topic revokes its single-topic tokens.
+
+```sh
+curl -H "Authorization: Bearer $AIRPOST_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"body":"Build finished"}' https://push.example.com/api/push/default
+```
+
+For integrations without custom headers, the push POST also accepts a top-level
+JSON `token` field containing a `wpt_` token. Headers take precedence. Keep tokens
+out of URLs and request logs. The PWA clears its old saved curl token on startup.
+
+Both old and new push tokens can only send messages and fetch recipient IDs and
+public keys at `GET /api/push/:topic/keys`. Upgrade the SDK alongside the Worker
+for `sendEncrypted()`. Older clients using `/api/devices` require a login session.
+Topic, priority and tags remain visible to the server with E2EE. Device keys stay
+on the originating browser.
+
+## Optional encrypted history sync
+
+Apply migration `0006_account_keys.sql` before deploying and update the PWA on
+each device. In **设置 → 加密消息同步**, generate the recovery code, save it in
+a password manager and confirm with the account password. Each account has its
+own key. The SDK automatically encrypts new encrypted messages once for that
+key. Ordinary pushes still contain plaintext. Older encrypted messages keep
+their original device recipients. The upgrade clears unscoped cached history
+and matches old browser keys to registered device public keys.
+
+On another device, sign in and enter the recovery code in Settings. You can
+also bind individual PRF-capable passkeys using the code. Signing in with a
+bound passkey can then unlock history automatically. Password login alone
+cannot unlock a new browser. The browser encrypts the account private key
+with a random master key and wraps that key separately for recovery and each
+bound passkey. D1 stores the public key and encrypted copies. The recovery
+code and PRF results stay in the browser.
+
+The service worker uses the unlocked, non-exportable key in IndexedDB for
+background notifications. Decrypted history is cached locally. Signing out
+clears the local synced key and cache. Removing a passkey or device cannot
+erase keys already held elsewhere. There is no key rotation, reset or
+disable flow yet. Losing all unlock methods prevents recovery on new devices.
+You still need to trust the instance serving the PWA and recipient public keys.
+
 ## Passkeys
 
 Apply the D1 migrations before deploying this version. Use `pnpm run db:apply:local`

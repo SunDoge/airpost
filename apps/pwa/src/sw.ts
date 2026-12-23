@@ -28,142 +28,54 @@ if (import.meta.env.DEV) allowlist = [/^\/$/];
 // to allow work offline
 registerRoute(new NavigationRoute(createHandlerBoundToURL('index.html'), { allowlist }));
 
-// 展示通知并写入 Dexie 本地历史
-async function showAndSave(record: {
-  title: string;
-  body: string;
-  url?: string;
-  priority: number;
-  tags?: string;
-  topic: string;
-  id: string;
-  created_at: number;
-  encrypted?: number;
-}): Promise<void> {
-  const savePromise = db.notifications
-    .put({
-      id: record.id,
-      title: record.title,
-      body: record.body,
-      url: record.url || '',
-      priority: record.priority,
-      tags: record.tags || '',
-      topic: record.topic,
-      created_at: record.created_at,
-      ...(record.encrypted ? { encrypted: record.encrypted } : {}),
-    })
-    .catch((err) => console.error('Failed to save push to Dexie:', err));
-
-  await Promise.all([
-    self.registration.showNotification(record.title, {
-      body: record.body,
-      icon: '/favicon.svg',
-      badge: '/favicon.svg',
-      data: {
-        url: record.url || '',
-      },
-      tag: record.id,
-    }),
-    savePromise,
-  ]);
-}
-
-// 监听 Push 推送事件
 self.addEventListener('push', (event) => {
-  if (!event.data) return;
-
-  try {
-    const data = event.data.json();
-
-    // ===== E2EE 加密推送：用本机私钥解密后展示 =====
-    if (data.encrypted === true) {
-      event.waitUntil(
-        (async () => {
-          try {
-            const identity = await db.e2eeKeys.get('identity');
-            if (!identity) {
-              throw new Error('No E2EE identity key on this device');
-            }
-            const payload = await decryptPayload(
-              { epk: data.epk, iv: data.iv, ct: data.ct },
-              identity.privateKey,
-            );
-            const content = JSON.parse(payload) as {
-              title?: string;
-              body?: string;
-              url?: string;
-            };
-
-            await showAndSave({
-              id: data.id || crypto.randomUUID(),
-              title: content.title || '通知推送',
-              body: content.body || '',
-              url: content.url || '',
-              priority: Number(data.priority) || 3,
-              tags: data.tags,
-              topic: data.topic || 'default',
-              created_at: Number(data.created_at) || Math.floor(Date.now() / 1000),
-            });
-          } catch (err) {
-            console.error('解密 E2EE 推送失败:', err);
-            await showAndSave({
-              id: data.id || crypto.randomUUID(),
-              title: '🔒 加密消息',
-              body: '此设备无法解密该消息（密钥不匹配或未生成）',
-              priority: Number(data.priority) || 3,
-              tags: data.tags,
-              topic: data.topic || 'default',
-              created_at: Number(data.created_at) || Math.floor(Date.now() / 1000),
-              encrypted: 1,
-            });
-          }
-        })(),
-      );
-      return;
-    }
-
-    const title = data.title || '通知推送';
-
-    event.waitUntil(
-      showAndSave({
-        id: data.id || crypto.randomUUID(),
-        title,
-        body: data.body || '',
-        url: data.url || '',
-        priority: Number(data.priority) || 3,
-        tags: data.tags,
-        topic: data.topic || 'default',
-        created_at: Number(data.created_at) || Math.floor(Date.now() / 1000),
-      }),
-    );
-  } catch (err) {
-    console.error('解析推送数据失败，展示后备文本:', err);
-    const text = event.data.text();
-    const fallbackId = crypto.randomUUID();
-
-    const savePromise = db.notifications
-      .put({
-        id: fallbackId,
-        title: '收到新消息',
-        body: text,
-        priority: 3,
-        topic: 'default',
-        created_at: Math.floor(Date.now() / 1000),
-      })
-      .catch((e) => console.error('Failed to save fallback push to Dexie:', e));
-
-    event.waitUntil(
-      Promise.all([
-        self.registration.showNotification('收到新消息', {
-          body: text,
-          icon: '/favicon.svg',
-          badge: '/favicon.svg',
-        }),
-        savePromise,
-      ]),
-    );
-  }
+  event.waitUntil(handlePush(event).catch(() => self.registration.showNotification('收到新消息')));
 });
+
+async function handlePush(event: PushEvent) {
+  const data = event.data?.json();
+  const uid = (await db.active.get('session'))?.userId;
+  if (!uid || uid !== data?.owner_id) return self.registration.showNotification('收到新消息');
+  let content = data;
+  let locked = false;
+  if (data.encrypted) {
+    try {
+      const identity = await db.e2eeKeys.get((data.key_id ? 'account:' : 'device:') + uid);
+      if (!identity || identity.keyId !== data.key_id) throw new Error('Key unavailable');
+      content = JSON.parse(await decryptPayload(data, identity.privateKey));
+    } catch {
+      locked = true;
+      content = {
+        title: '🔒 加密消息',
+        body: data.key_id ? '请在设置中解锁加密消息' : '仅原设备可解密',
+      };
+    }
+  }
+  const record = {
+    id: data.id || crypto.randomUUID(),
+    title: content.title || '通知推送',
+    body: content.body || '',
+    url: content.url || '',
+    priority: Number(data.priority) || 3,
+    tags: data.tags,
+    topic: data.topic || 'default',
+    created_at: Number(data.created_at) || Math.floor(Date.now() / 1000),
+    encrypted: locked ? 1 : 0,
+  };
+  const active = await db.transaction('rw', db.active, db.notifications, async () => {
+    if ((await db.active.get('session'))?.userId !== uid) return false;
+    await db.notifications.put(record);
+    return true;
+  });
+  if (!active) return self.registration.showNotification('收到新消息');
+  await self.registration.showNotification(record.title, {
+    body: record.body,
+    icon: '/favicon.svg',
+    badge: '/favicon.svg',
+    data: { url: record.url },
+    tag: record.id,
+  });
+}
 
 // 监听通知点击事件
 self.addEventListener('notificationclick', (event) => {

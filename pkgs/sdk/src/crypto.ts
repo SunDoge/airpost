@@ -2,7 +2,7 @@
  * Airpost E2EE 加密核心。
  *
  * 协议（v1）：ecdh-p256 + hkdf-sha256 + deflate + aes-256-gcm
- * - 每设备持有一对 ECDH P-256 身份密钥（公钥随订阅上报服务端，私钥仅存本地）
+ * - 默认按设备加密，启用账户同步后每个账户使用一对 ECDH P-256 密钥
  * - 发送方为每条消息生成一个临时密钥对 epk，对每个接收设备：
  *     shared = ECDH(epk_priv, device_pub)
  *     key    = HKDF-SHA256(shared, salt=empty, info='webpush-worker/e2ee/v1')
@@ -25,11 +25,12 @@ export const PUSH_PAYLOAD_JSON_MAX = 4096 - 36;
 
 /** 加密信封格式，随明文元数据一起提交给服务端，也会原样存入云端历史 */
 export interface EncryptedEnvelope {
+  key_id?: string;
   v: 1;
   alg: 'ecdh-p256+hkdf-sha256+aes-256-gcm+deflate';
   /** 临时公钥（65 字节未压缩点的 base64url），所有 recipients 共用 */
   epk: string;
-  /** 每设备一份密文（base64url 编码） */
+  /** 每个接收公钥一份密文（base64url 编码） */
   recipients: Array<{ device_id: string; iv: string; ct: string }>;
 }
 
@@ -55,8 +56,8 @@ export interface IdentityKeyPair {
 
 function bytesToB64u(bytes: Uint8Array): string {
   let binary = '';
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
   }
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
@@ -129,6 +130,9 @@ export function estimatePushSize(
 ): number {
   const json = JSON.stringify({
     id: '00000000-0000-4000-8000-000000000000',
+    owner_id: '00000000-0000-4000-8000-000000000000',
+    // 为账户同步模式预留 key_id 字段。
+    key_id: '00000000-0000-4000-8000-000000000000',
     encrypted: true,
     topic: meta.topic,
     priority: meta.priority,

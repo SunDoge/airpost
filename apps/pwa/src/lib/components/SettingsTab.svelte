@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Trash2 } from '@lucide/svelte';
+  import KeySync from './KeySync.svelte';
   import Passkeys from './Passkeys.svelte';
   import { Input } from '$lib/components/ui/input';
   import { Button } from '$lib/components/ui/button';
@@ -15,6 +16,7 @@
 
   // Settings local state
   let newTokenName = $state('');
+  let tokenTopic = $state('default');
   let generatedToken = $state('');
   let isCopied = $state(false);
   let copiedInvitationCode = $state('');
@@ -24,7 +26,7 @@
       appState.showDialog('提示', '⚠️ 请输入 Token 标识名称！例如 HomeAssistant');
       return;
     }
-    const res = await appState.generateApiToken(newTokenName);
+    const res = await appState.generateApiToken(newTokenName, tokenTopic || null);
     if (res.success && res.token) {
       generatedToken = res.token;
     }
@@ -62,13 +64,16 @@
 </section>
 
 <Passkeys {appState} />
+{#key appState.keyRevision}
+  <KeySync {appState} />
+{/key}
 
 <section class="panel">
-  <h2>API Token</h2>
-  <p>用于终端、自动化脚本或 Webhook，可随时撤销。</p>
+  <h2>推送 Token</h2>
+  <p>仅允许向所选主题发送普通或加密推送，并读取加密所需的公钥。删除主题会撤销绑定到它的 Token。</p>
   {#each appState.apiTokensList as tok}
     <div class="row border-t pt-3">
-      <div>{tok.name}<br /><small>创建于 {formatDate(tok.created_at)}</small></div>
+      <div>{tok.name}<br /><small>{tok.topic ?? "全部主题"} · 创建于 {formatDate(tok.created_at)}</small></div>
       <Button
         variant="ghost"
         class="text-destructive"
@@ -78,7 +83,7 @@
       </Button>
     </div>
   {:else}
-    <p>暂无 API Token</p>
+    <p>暂无推送 Token</p>
   {/each}
   {#if generatedToken}
     <strong>新 Token 仅显示一次，请立即保存。</strong>
@@ -89,19 +94,30 @@
       onclick={() => {
         generatedToken = '';
         newTokenName = '';
+        tokenTopic = 'default';
       }}
     >
       完成
     </Button>
   {:else}
     <form
-      class="row"
+      class="grid gap-3"
       onsubmit={(e) => {
         e.preventDefault();
         handleCreateToken();
       }}
     >
-      <Input aria-label="Token 名称" placeholder="如 HomeAssistant" bind:value={newTokenName} />
+      <label>允许推送的主题
+        <select bind:value={tokenTopic}>
+          {#each appState.userTopics as topic}
+            <option value={topic.name}>{topic.name}</option>
+          {:else}
+            <option value="default">default</option>
+          {/each}
+          <option value="">全部主题</option>
+        </select>
+      </label>
+      <Input aria-label="Token 名称" placeholder="如 HomeAssistant" maxlength={80} bind:value={newTokenName} />
       <Button type="submit">新增 Token</Button>
     </form>
   {/if}
@@ -149,13 +165,6 @@
 
 <section class="panel">
   <h2>连接与偏好</h2>
-  <label>
-    curl 鉴权 Token<Input
-      type="password"
-      placeholder="wpt_ 开头的长期 Token"
-      bind:value={appState.apiToken}
-    />
-  </label>
   <label>
     设备名称<Input
       bind:value={appState.deviceName}

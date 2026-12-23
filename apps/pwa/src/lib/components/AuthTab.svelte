@@ -30,8 +30,8 @@
     if (isSubmitting) return;
     isSubmitting = true;
     try {
-      const session = await signIn(turnstileToken);
-      await appState.acceptLogin(session);
+      const {session,passkey} = await signIn(turnstileToken);
+      await appState.acceptLogin(session,passkey);
     } catch (error) {
       resetTurnstile();
       appState.showDialog('通行密钥登录失败', passkeyError(error));

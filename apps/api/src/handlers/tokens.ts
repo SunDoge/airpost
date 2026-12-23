@@ -10,8 +10,17 @@ export const createToken = factory.createHandlers(
   sValidator('json', createTokenSchema),
   async (c) => {
     const user = c.var.user;
-    const { name } = c.req.valid('json');
+    const { name, topic } = c.req.valid('json');
     const { db } = getDb(c.env.DB);
+    if (topic !== null) {
+      const found = await db
+        .selectFrom('user_topics')
+        .select('name')
+        .where('user_id', '=', user.id)
+        .where('name', '=', topic)
+        .executeTakeFirst();
+      if (!found) return c.json({ code: 'invalid_params' as const, msg: 'Unknown topic' }, 400);
+    }
 
     // Generate a 24-byte random token encoded as base64url with wpt_ prefix
     const buffer = new Uint8Array(24);
@@ -36,6 +45,7 @@ export const createToken = factory.createHandlers(
         id: tokenId,
         user_id: user.id,
         name,
+        topic,
         token_hash: tokenHash,
         created_at: createdAt,
         expires_at: expiresAt,
@@ -47,6 +57,7 @@ export const createToken = factory.createHandlers(
       data: {
         id: tokenId,
         name,
+        topic,
         token: tokenRaw,
         created_at: createdAt,
         expires_at: expiresAt,
@@ -61,7 +72,7 @@ export const listTokens = factory.createHandlers(async (c) => {
 
   const tokens = await db
     .selectFrom('api_tokens')
-    .select(['id', 'name', 'created_at', 'expires_at'])
+    .select(['id', 'name', 'topic', 'created_at', 'expires_at'])
     .where('user_id', '=', user.id)
     .orderBy('created_at', 'desc')
     .execute();

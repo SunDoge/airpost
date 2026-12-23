@@ -15,21 +15,21 @@ import * as tokenApi from './api/tokens';
 import * as topicApi from './api/topics';
 import * as vapidApi from './api/vapid';
 import { getDefaultDeviceName } from './device-info';
-import { ensureIdentityKey, getIdentityPrivateKey } from './e2ee';
+import { db, setActive } from './db';
+import { unlockLogin, type PasskeySecret } from './account-keys';
+import { ensureIdentityKey, claimLegacyKey } from './e2ee';
 import { loadRecentNotifications, replaceNotifications } from './history-store';
 import { decodeUserFromToken } from './utils/jwt';
 import { urlBase64ToUint8Array } from './utils/push';
 import { getSWRegistration } from './utils/service-worker';
 
 export class WebPushState {
+  keyRevision = $state(0);
   // Config state (stored in localStorage)
 
   // sessionToken: 登录后的短期 JWT（15min），仅用于 API 请求鉴权，不对外暴露
   sessionToken = $state(localStorage.getItem('webpush_session_token') || '');
   refreshToken = $state(localStorage.getItem('webpush_refresh_token') || '');
-
-  // apiToken: 用户手动填写的长期 wpt_ Token，用于 CURL 命令展示和外部集成
-  apiToken = $state(localStorage.getItem('webpush_api_token') || '');
 
   deviceName = $state(localStorage.getItem('webpush_device_name') || '');
   topics = $state(localStorage.getItem('webpush_topics') || 'default');
@@ -82,11 +82,6 @@ export class WebPushState {
   // VAPID key
   vapidPublicKey = $state(localStorage.getItem('webpush_vapid_public_key') || '');
 
-  // 当前请求使用的 Bearer token：优先用 sessionToken，没有时 fallback 到 apiToken
-  get authToken(): string {
-    return this.sessionToken || this.apiToken;
-  }
-
   constructor() {
     setTokenRefreshHandler({
       getRefreshToken: () => this.refreshToken,
@@ -101,16 +96,8 @@ export class WebPushState {
     $effect(() => {
       localStorage.setItem('webpush_refresh_token', this.refreshToken);
     });
-    $effect(() => {
-      localStorage.setItem('webpush_api_token', this.apiToken);
-      // 当手动改了 apiToken 时，清理旧的 VAPID 公钥缓存，以保证重新获取新后端的公钥
-      this.vapidPublicKey = '';
-      localStorage.removeItem('webpush_vapid_public_key');
-      // 当手动改了 apiToken 但还未登录时，尝试刷新数据
-      if (this.apiToken && !this.sessionToken) {
-        this.refreshData();
-      }
-    });
+    // Remove the legacy long-lived curl credential from browser storage.
+    localStorage.removeItem('webpush_api_token');
     $effect(() => {
       localStorage.setItem('webpush_device_name', this.deviceName);
     });
@@ -183,11 +170,12 @@ export class WebPushState {
       this.decodeUserFromToken(this.sessionToken);
     }
 
-    // Load cached notifications immediately from IndexedDB
+    if (!this.user && this.refreshToken) await this.refreshAccessToken();
+    await setActive(this.user?.id ?? null);
     await this.loadHistoryFromDexie();
 
     await this.checkLocalSubscription();
-    if (this.authToken) {
+    if (this.sessionToken) {
       await this.refreshData();
     }
   }
@@ -198,7 +186,7 @@ export class WebPushState {
     if (this.user) {
       await this.fetchApiTokens();
       await this.fetchTopics();
-      if (this.user.role === 'admin') {
+      if (this.user?.role === 'admin') {
         await this.fetchInvitationCodes();
       }
     }
@@ -278,9 +266,10 @@ export class WebPushState {
       const subJson = sub.toJSON();
 
       // 确保 E2EE 身份密钥存在并随订阅上报公钥（旧设备重新订阅即补齐密钥）
-      const e2eePublicKey = await ensureIdentityKey();
+      if (!this.user?.id) return;
+      const e2eePublicKey = await ensureIdentityKey(this.user.id);
 
-      const result = await deviceApi.subscribeDevice(this.authToken, {
+      const result = await deviceApi.subscribeDevice(this.sessionToken, {
         name: this.deviceName,
         endpoint: sub.endpoint,
         subscription: {
@@ -321,7 +310,7 @@ export class WebPushState {
           return;
         }
 
-        const result = await deviceApi.deleteDevice(this.authToken, deviceId);
+        const result = await deviceApi.deleteDevice(this.sessionToken, deviceId);
 
         if (result.code === 'ok') {
           const registration = await getSWRegistration();
@@ -347,11 +336,14 @@ export class WebPushState {
   }
 
   async fetchDevices() {
-    if (!this.authToken) return;
+    const uid = this.user?.id;
+    if (!this.sessionToken) return;
     try {
-      const result = await deviceApi.listDevices(this.authToken);
+      const result = await deviceApi.listDevices(this.sessionToken);
       if (result.code === 'ok') {
+        if (!uid || this.user?.id !== uid) return;
         this.devicesList = result.data || [];
+        await claimLegacyKey(uid, this.devicesList);
         this.checkServerRegistration();
         const localDevice = this.devicesList.find(
           (device) => device.endpoint === this.localEndpoint,
@@ -370,7 +362,7 @@ export class WebPushState {
     if (!cleanName) return false;
 
     try {
-      const result = await deviceApi.renameDevice(this.authToken, id, cleanName);
+      const result = await deviceApi.renameDevice(this.sessionToken, id, cleanName);
       if (result.code !== 'ok') {
         this.showDialog('重命名失败', result.msg);
         return false;
@@ -400,7 +392,7 @@ export class WebPushState {
 
     this.showConfirm('删除设备', `确定要删除“${device.name}”吗？`, async () => {
       try {
-        const result = await deviceApi.deleteDevice(this.authToken, id);
+        const result = await deviceApi.deleteDevice(this.sessionToken, id);
         if (result.code !== 'ok') {
           this.showDialog('删除失败', result.msg);
           return;
@@ -423,26 +415,43 @@ export class WebPushState {
 
   async loadHistoryFromDexie() {
     try {
-      this.historyList = await loadRecentNotifications();
+      const uid = this.user?.id;
+      if (!uid) return;
+      const rows = await loadRecentNotifications(uid);
+      if (this.user?.id === uid) this.historyList = rows;
     } catch (err) {
       console.error('Failed to load history from Dexie:', err);
     }
   }
 
   async fetchHistory() {
-    if (!this.authToken) return;
+    const uid = this.user?.id;
+    if (!uid) return;
+    if (!this.sessionToken) return;
     try {
-      const result = await historyApi.listHistory(this.authToken);
+      const result = await historyApi.listHistory(this.sessionToken);
       if (result.code === 'ok') {
         // E2EE 消息在本地解密后再写入 Dexie；无法解密的保留 🔒 占位
         const rows = (result.data as any[]) || [];
-        const privateKey = await getIdentityPrivateKey();
+        const [device, account] = await db.e2eeKeys.bulkGet([`device:${uid}`, `account:${uid}`]);
         const decrypted = await Promise.all(
           rows.map(async (row) => {
             if (!row.encrypted) return row;
             try {
-              if (!privateKey) throw new Error('no identity key');
               const envelope: EncryptedEnvelope = JSON.parse(row.body);
+              const privateKey = envelope.key_id
+                ? account?.keyId === envelope.key_id
+                  ? account.privateKey
+                  : undefined
+                : device?.privateKey;
+              if (!privateKey)
+                return {
+                  ...row,
+                  title: '',
+                  url: '',
+                  body: envelope.key_id ? '🔒 请在设置中解锁加密消息' : '🔒 仅原设备可解密',
+                  encrypted: 1,
+                };
               const content = JSON.parse(await decryptMessage(envelope, privateKey));
               return {
                 ...row,
@@ -463,7 +472,8 @@ export class WebPushState {
             }
           }),
         );
-        await replaceNotifications(decrypted);
+        await replaceNotifications(uid, decrypted);
+        if (this.user?.id !== uid) return;
         this.historyList = decrypted;
       }
     } catch (err) {
@@ -481,7 +491,7 @@ export class WebPushState {
     try {
       // ===== E2EE 分支：本地加密后只提交密文 =====
       if (this.sendEncrypted) {
-        const devicesResult = await deviceApi.listDevices(this.authToken, topic);
+        const devicesResult = await pushApi.listRecipientKeys(this.sessionToken, topic);
         if (devicesResult.code !== 'ok') {
           const errorMsg = (devicesResult as any).msg || '未知错误';
           this.sendStatus = { success: false, message: `❌ 获取设备列表失败: ${errorMsg}` };
@@ -524,7 +534,7 @@ export class WebPushState {
           return;
         }
 
-        const result = await pushApi.sendEncryptedPush(this.authToken, topic, {
+        const result = await pushApi.sendEncryptedPush(this.sessionToken, topic, {
           epk: envelope.epk,
           recipients: envelope.recipients,
           priority: this.sendPriority,
@@ -547,7 +557,7 @@ export class WebPushState {
         return;
       }
 
-      const result = await pushApi.sendPush(this.authToken, topic, {
+      const result = await pushApi.sendPush(this.sessionToken, topic, {
         title: this.sendTitle || undefined,
         body: this.sendBody,
         url: this.sendUrl || undefined,
@@ -576,15 +586,24 @@ export class WebPushState {
     }
   }
 
-  async acceptLogin(session: {
-    token: string;
-    refreshToken: string;
-    user: NonNullable<WebPushState['user']>;
-  }) {
+  async acceptLogin(
+    session: {
+      token: string;
+      refreshToken: string;
+      user: NonNullable<WebPushState['user']>;
+    },
+    passkey?: PasskeySecret,
+  ) {
+    await setActive(session.user.id);
     this.sessionToken = session.token;
     this.refreshToken = session.refreshToken;
     this.user = session.user;
-    this.showToast('🎉 登录成功！');
+    try {
+      if (passkey) await unlockLogin(session.token, passkey);
+      this.showToast('🎉 登录成功！');
+    } catch {
+      this.showToast('已登录，请在设置中使用恢复码解锁。');
+    }
     await this.refreshData();
   }
 
@@ -612,11 +631,7 @@ export class WebPushState {
       const result = await authApi.register(username, password, code, turnstileToken);
       return match(result)
         .with({ code: 'ok' }, async (res) => {
-          this.sessionToken = res.data.token; // JWT，仅用于 API 请求
-          this.refreshToken = res.data.refreshToken;
-          this.user = res.data.user;
-          this.showToast('🎉 注册成功并已自动登录！');
-          await this.refreshData();
+          await this.acceptLogin(res.data);
           return { success: true };
         })
         .otherwise((res) => {
@@ -631,9 +646,11 @@ export class WebPushState {
   }
 
   logout() {
+    void setActive(null);
+    this.historyList = [];
+    this.devicesList = [];
     this.sessionToken = '';
     this.refreshToken = '';
-    this.apiToken = '';
     this.vapidPublicKey = '';
     localStorage.removeItem('webpush_vapid_public_key');
     this.user = null;
@@ -680,9 +697,9 @@ export class WebPushState {
   }
 
   async fetchApiTokens() {
-    if (!this.authToken || !this.user) return;
+    if (!this.sessionToken || !this.user) return;
     try {
-      const result = await tokenApi.listTokens(this.authToken);
+      const result = await tokenApi.listTokens(this.sessionToken);
       if (result.code === 'ok') {
         this.apiTokensList = result.data || [];
       }
@@ -691,9 +708,9 @@ export class WebPushState {
     }
   }
 
-  async generateApiToken(name: string) {
+  async generateApiToken(name: string, topic: string | null) {
     try {
-      const result = await tokenApi.createToken(this.authToken, name);
+      const result = await tokenApi.createToken(this.sessionToken, name, topic);
       if (result.code === 'ok') {
         await this.fetchApiTokens();
         this.showToast('🎉 Token 生成成功！');
@@ -716,7 +733,7 @@ export class WebPushState {
       '确定要注销此 API Token 吗？使用该 Token 的外部集成将全部失效！',
       async () => {
         try {
-          const result = await tokenApi.revokeToken(this.authToken, id);
+          const result = await tokenApi.revokeToken(this.sessionToken, id);
           if (result.code === 'ok') {
             this.showToast('🎉 Token 已注销！');
             await this.fetchApiTokens();
@@ -732,9 +749,9 @@ export class WebPushState {
   }
 
   async fetchInvitationCodes() {
-    if (!this.authToken || !this.user || this.user.role !== 'admin') return;
+    if (!this.sessionToken || !this.user || this.user.role !== 'admin') return;
     try {
-      const result = await invitationApi.listInvitations(this.authToken);
+      const result = await invitationApi.listInvitations(this.sessionToken);
       if (result.code === 'ok') {
         this.invitationCodesList = result.data || [];
       }
@@ -745,7 +762,7 @@ export class WebPushState {
 
   async generateInvitationCode() {
     try {
-      const result = await invitationApi.createInvitation(this.authToken);
+      const result = await invitationApi.createInvitation(this.sessionToken);
       if (result.code === 'ok') {
         await this.fetchInvitationCodes();
         this.showToast('🎉 邀请码生成成功！');
@@ -761,7 +778,7 @@ export class WebPushState {
   async revokeInvitationCode(code: string) {
     this.showConfirm('废销邀请码', '确定要废销此邀请码吗？', async () => {
       try {
-        const result = await invitationApi.revokeInvitation(this.authToken, code);
+        const result = await invitationApi.revokeInvitation(this.sessionToken, code);
         if (result.code === 'ok') {
           this.showToast('🎉 邀请码已废销！');
           await this.fetchInvitationCodes();
@@ -776,9 +793,9 @@ export class WebPushState {
   }
 
   async fetchTopics() {
-    if (!this.authToken || !this.user) return;
+    if (!this.sessionToken || !this.user) return;
     try {
-      const result = await topicApi.listTopics(this.authToken);
+      const result = await topicApi.listTopics(this.sessionToken);
       if (result.code === 'ok') {
         this.userTopics = result.data || [];
         const topicNames = this.userTopics.map((topic) => topic.name);
@@ -794,7 +811,7 @@ export class WebPushState {
   async createTopic(name: string) {
     if (!name.trim()) return false;
     try {
-      const result = await topicApi.createTopic(this.authToken, name);
+      const result = await topicApi.createTopic(this.sessionToken, name);
       if (result.code === 'ok') {
         this.showToast('🎉 主题创建成功！');
         await this.fetchTopics();
@@ -817,14 +834,14 @@ export class WebPushState {
     }
     this.showConfirm(
       '删除主题',
-      `确定要删除主题 "${name}" 吗？该操作会导致所有设备自动退订该主题！`,
+      `删除主题 "${name}" 将让所有设备退订，并撤销绑定到该主题的推送 Token。确定删除吗？`,
       async () => {
         try {
-          const result = await topicApi.deleteTopic(this.authToken, name);
+          const result = await topicApi.deleteTopic(this.sessionToken, name);
           if (result.code === 'ok') {
             this.showToast(`🎉 主题 "${name}" 已成功删除！`);
             this.selectedTopics = this.selectedTopics.filter((t) => t !== name);
-            await this.fetchTopics();
+            await Promise.all([this.fetchTopics(), this.fetchApiTokens()]);
             if (this.sendTopic === name) {
               this.sendTopic = this.userTopics.some((topic) => topic.name === 'default')
                 ? 'default'

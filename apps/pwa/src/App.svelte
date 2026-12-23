@@ -17,6 +17,13 @@
 
   onMount(() => {
     appState.init();
+    function onStorage(event: StorageEvent) {
+      if (event.key === 'webpush_session_token' && event.newValue !== appState.sessionToken) {
+        window.location.reload();
+      }
+    }
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   });
 
   const tabs = [
