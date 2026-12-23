@@ -3,16 +3,23 @@
  * Please do not edit it manually.
  */
 
-import type { ColumnType } from 'kysely';
+import type { ColumnType } from "kysely";
 
-export type Generated<T> =
-  T extends ColumnType<infer S, infer I, infer U>
-    ? ColumnType<S, I | undefined, U>
-    : ColumnType<T, T | undefined, T>;
+export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>
+  ? ColumnType<S, I | undefined, U>
+  : ColumnType<T, T | undefined, T>;
 
 export interface _CfMETADATA {
   key: Generated<number | null>;
   value: Buffer | null;
+}
+
+export interface AccountKeys {
+  key_id: string;
+  public_key: string;
+  recovery_wrap: string;
+  sealed_private: string;
+  user_id: string;
 }
 
 export interface ApiTokens {
@@ -21,6 +28,7 @@ export interface ApiTokens {
   id: string;
   name: string;
   token_hash: string;
+  topic: string | null;
   user_id: string;
 }
 
@@ -82,6 +90,7 @@ export interface Passkeys {
   created_at: number;
   id: string;
   last_used_at: number | null;
+  master_wrap: string | null;
   name: string;
   public_key: string;
   rp_id: string;
@@ -104,6 +113,7 @@ export interface UserTopics {
 
 export interface DB {
   _cf_METADATA: _CfMETADATA;
+  account_keys: AccountKeys;
   api_tokens: ApiTokens;
   d1_migrations: D1Migrations;
   device_topics: DeviceTopics;

@@ -12,11 +12,11 @@ export function listTokens(authToken: string) {
   );
 }
 
-export function createToken(authToken: string, name: string) {
+export function createToken(authToken: string, name: string, topic: string | null) {
   return unwrap(
     client.api.auth.token.$post(
       {
-        json: { name },
+        json: { name, topic },
       },
       {
         headers: authHeaders(authToken),

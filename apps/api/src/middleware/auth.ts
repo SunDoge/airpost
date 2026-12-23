@@ -2,64 +2,21 @@ import type { Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import { verify } from 'hono/jwt';
 import { getDb } from '../db';
-import type { AuthEnv, UserInfo } from '../types';
+import type { AuthEnv, PublicEnv, PushEnv, UserInfo } from '../types';
 
-export async function getAuthorizedUser(c: Context<AuthEnv>): Promise<UserInfo | null> {
-  // 获取 Token：优先标准 Authorization header，保留 X-Token 兼容旧集成。
-  let token: string | null = null;
-  const authHeader = c.req.header('Authorization');
-  if (authHeader?.startsWith('Bearer ')) {
-    token = authHeader.substring(7);
-  } else {
-    token = c.req.header('X-Token') || null;
+function headerToken<E extends PublicEnv>(c: Context<E>) {
+  const authorization = c.req.header('Authorization');
+  if (authorization !== undefined) {
+    return authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
   }
+  return c.req.header('X-Token');
+}
 
-  if (!token) {
-    return null;
-  }
-
-  // 1. 尝试验证不透明的本地 API Token (wpt_ 开头)
-  if (token.startsWith('wpt_')) {
-    try {
-      const { db } = getDb(c.env.DB);
-      const encoder = new TextEncoder();
-      const hashBuffer = await crypto.subtle.digest('SHA-256', encoder.encode(token));
-      const tokenHash = btoa(String.fromCharCode(...new Uint8Array(hashBuffer)));
-
-      const dbToken = await db
-        .selectFrom('api_tokens')
-        .selectAll()
-        .where('token_hash', '=', tokenHash)
-        .executeTakeFirst();
-
-      if (dbToken) {
-        // 校验过期时间
-        if (dbToken.expires_at && dbToken.expires_at < Math.floor(Date.now() / 1000)) {
-          return null;
-        }
-
-        // 查询对应的用户信息
-        const user = await db
-          .selectFrom('users')
-          .selectAll()
-          .where('id', '=', dbToken.user_id)
-          .executeTakeFirst();
-
-        if (user) {
-          return {
-            id: user.id,
-            username: user.username,
-            role: user.role,
-          };
-        }
-      }
-    } catch (err) {
-      console.error('Verify API token error:', err);
-    }
-    return null;
-  }
-
-  // 2. 尝试验证 JWT
+async function sessionUser<E extends PublicEnv>(
+  c: Context<E>,
+  token?: string,
+): Promise<UserInfo | null> {
+  if (!token || token.startsWith('wpt_')) return null;
   try {
     const jwtSecret = c.env.JWT_SECRET;
     if (!jwtSecret) {
@@ -85,12 +42,47 @@ export async function getAuthorizedUser(c: Context<AuthEnv>): Promise<UserInfo |
   }
 }
 
-export const authMiddleware = createMiddleware(async (c, next) => {
-  const user = await getAuthorizedUser(c);
-  if (!user) {
-    return c.json({ code: 'unauthorized' as const, msg: 'Unauthorized, please login first' }, 401);
-  }
-  // 在 Hono 上下文中保存用户信息
+const unauthorized = { code: 'unauthorized', msg: 'Invalid or missing credentials' } as const;
+
+export const authMiddleware = createMiddleware<AuthEnv>(async (c, next) => {
+  const user = await sessionUser(c, headerToken(c));
+  if (!user) return c.json(unauthorized, 401);
   c.set('user', user);
+  await next();
+});
+
+// Attach only an owner ID, never an account role or management privileges.
+export const pushAuth = createMiddleware<PushEnv>(async (c, next) => {
+  let token = headerToken(c);
+  if (
+    token === undefined &&
+    c.req.method === 'POST' &&
+    c.req.header('Content-Type')?.split(';')[0].trim().toLowerCase() === 'application/json'
+  ) {
+    const body = await c.req.json().catch(() => null);
+    if (typeof body?.token === 'string' && body.token.startsWith('wpt_')) token = body.token;
+  }
+  if (token?.startsWith('wpt_')) {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+    const hash = btoa(String.fromCharCode(...new Uint8Array(digest)));
+    const { db } = getDb(c.env.DB);
+    const key = await db
+      .selectFrom('api_tokens')
+      .select(['user_id', 'topic'])
+      .where('token_hash', '=', hash)
+      .where((eb) =>
+        eb.or([eb('expires_at', 'is', null), eb('expires_at', '>', Math.floor(Date.now() / 1000))]),
+      )
+      .executeTakeFirst();
+    if (!key) return c.json(unauthorized, 401);
+    if (key.topic !== null && key.topic !== c.req.param('topic')) {
+      return c.json({ code: 'forbidden', msg: 'Token is not valid for this topic' } as const, 403);
+    }
+    c.set('ownerId', key.user_id);
+  } else {
+    const user = await sessionUser(c, token);
+    if (!user) return c.json(unauthorized, 401);
+    c.set('ownerId', user.id);
+  }
   await next();
 });

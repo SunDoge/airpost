@@ -18,5 +18,6 @@ export const refreshSchema = v.object({
 });
 
 export const createTokenSchema = v.object({
-  name: v.string(),
+  name: v.pipe(v.string(), v.trim(), v.nonEmpty(), v.maxLength(80)),
+  topic: v.optional(v.nullable(v.pipe(v.string(), v.nonEmpty())), 'default'),
 });

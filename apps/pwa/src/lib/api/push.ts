@@ -1,3 +1,4 @@
+import type { EncryptedEnvelope } from '@airpost/sdk';
 import { client, unwrap } from './client';
 
 export function sendPush(
@@ -29,9 +30,7 @@ export function sendPush(
 export function sendEncryptedPush(
   authToken: string,
   topic: string,
-  input: {
-    epk: string;
-    recipients: Array<{ device_id: string; iv: string; ct: string }>;
+  input: EncryptedEnvelope & {
     priority: number;
     tags?: string;
   },
@@ -46,6 +45,17 @@ export function sendEncryptedPush(
         headers: {
           Authorization: `Bearer ${authToken}`,
         },
+      },
+    ),
+  );
+}
+
+export function listRecipientKeys(token: string, topic: string) {
+  return unwrap(
+    client.api.push[':topic'].keys.$get(
+      { param: { topic } },
+      {
+        headers: { Authorization: `Bearer ${token}` },
       },
     ),
   );

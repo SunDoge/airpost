@@ -5,6 +5,7 @@ import {
   startAuthentication,
   startRegistration,
 } from '@simplewebauthn/browser';
+import { prfInput } from '../account-keys';
 import { client, unwrap } from './client';
 
 const login = client.api.auth.passkey;
@@ -32,9 +33,21 @@ function data<T>(
 export async function signIn(turnstileToken: string) {
   const { options, id } = data(await unwrap(login.options.$post({ json: { turnstileToken } })));
   const response = await startAuthentication({
-    optionsJSON: options as PublicKeyCredentialRequestOptionsJSON,
+    optionsJSON: {
+      ...(options as PublicKeyCredentialRequestOptionsJSON),
+      extensions: { prf: { eval: { first: prfInput() } } },
+    } as PublicKeyCredentialRequestOptionsJSON,
   });
-  return data(await unwrap(login.verify.$post({ json: { requestId: id, response } })));
+  const secret = (response.clientExtensionResults as AuthenticationExtensionsClientOutputs).prf
+    ?.results?.first;
+  const session = data(
+    await unwrap(
+      login.verify.$post({
+        json: { requestId: id, response: { ...response, clientExtensionResults: {} } },
+      }),
+    ),
+  );
+  return { session, passkey: secret ? { id: response.id, secret } : undefined };
 }
 
 export async function list(token: string) {
@@ -46,7 +59,10 @@ export async function add(token: () => string, password: string, name: string) {
     await unwrap(keys.options.$post({ json: { password } }, { headers: header(token()) })),
   );
   const response = await startRegistration({
-    optionsJSON: options as PublicKeyCredentialCreationOptionsJSON,
+    optionsJSON: {
+      ...(options as PublicKeyCredentialCreationOptionsJSON),
+      extensions: { ...(options as PublicKeyCredentialCreationOptionsJSON).extensions, prf: {} },
+    } as PublicKeyCredentialCreationOptionsJSON,
   });
   data(
     await unwrap(

@@ -1,16 +1,17 @@
+import { sValidator } from '@hono/standard-validator';
 import {
+  type AuthenticationResponseJSON,
   generateAuthenticationOptions,
   generateRegistrationOptions,
+  type RegistrationResponseJSON,
   verifyAuthenticationResponse,
   verifyRegistrationResponse,
-  type AuthenticationResponseJSON,
-  type RegistrationResponseJSON,
 } from '@simplewebauthn/server';
 import { isoBase64URL } from '@simplewebauthn/server/helpers';
-import { sValidator } from '@hono/standard-validator';
+import { batch } from '@sundoge/kysely-d1';
 import { Hono } from 'hono';
 import * as v from 'valibot';
-import { getDb, type Database } from '../db';
+import { type Database, getDb } from '../db';
 import { authMiddleware } from '../middleware/auth';
 import type { AuthEnv, PublicEnv } from '../types';
 import { issueTokenPair } from '../utils/jwt';
@@ -37,19 +38,19 @@ function relyingParty(url: string, origin?: string) {
   return target;
 }
 
-async function remember(db: Database, origin: string, challenge: string, userId: string | null) {
+async function remember(d1: D1Database, origin: string, challenge: string, userId: string | null) {
   const id = crypto.randomUUID();
-  await db.deleteFrom('passkey_challenges').where('expires_at', '<=', now()).execute();
-  await db
-    .insertInto('passkey_challenges')
-    .values({
-      id,
-      origin,
-      challenge,
-      user_id: userId,
-      expires_at: now() + 300,
-    })
-    .execute();
+  const { db } = getDb(d1);
+  const timestamp = now();
+  const cleanup = db.deleteFrom('passkey_challenges').where('expires_at', '<=', timestamp);
+  const insert = db.insertInto('passkey_challenges').values({
+    id,
+    origin,
+    challenge,
+    user_id: userId,
+    expires_at: timestamp + 300,
+  });
+  await batch(d1, [cleanup, insert]);
   return id;
 }
 
@@ -89,7 +90,7 @@ export const passkeyLogin = new Hono<PublicEnv>()
         rpID: rp.hostname,
         userVerification: 'required',
       });
-      const id = await remember(getDb(c.env.DB).db, rp.origin, options.challenge, null);
+      const id = await remember(c.env.DB, rp.origin, options.challenge, null);
       return c.json({ code: 'ok' as const, data: { options, id } });
     },
   )
@@ -190,7 +191,7 @@ export const passkeyManagement = new Hono<AuthEnv>()
       attestationType: 'none',
       authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
     });
-    const id = await remember(db, rp.origin, options.challenge, user.id);
+    const id = await remember(c.env.DB, rp.origin, options.challenge, user.id);
     return c.json({ code: 'ok' as const, data: { options, id } });
   })
   .post(

@@ -53,6 +53,7 @@
       } else {
         await api.add(() => appState.sessionToken, password, name.trim());
       }
+      appState.keyRevision++;
       open = false;
       appState.showToast(removing ? '通行密钥已移除' : '通行密钥已添加');
       await load();

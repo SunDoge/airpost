@@ -14,3 +14,5 @@ export type AuthEnv = {
 export type PublicEnv = {
   Bindings: CloudflareBindings;
 };
+
+export type PushEnv = PublicEnv & { Variables: { ownerId: string } };

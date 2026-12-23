@@ -1,18 +1,21 @@
 {
   "name": "@airpost/sdk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts"
   },
-  "description": "TypeScript SDK for Airpost, including client-side E2EE push encryption (ECDH P-256 + HKDF-SHA256 + AES-256-GCM)",
+  "description": "TypeScript SDK for Airpost, including client-side E2EE push encryption (RFC 9180 HPKE)",
   "keywords": [
     "web-push",
     "e2ee",
     "encryption",
     "airpost"
   ],
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "@hpke/core": "1.10.1"
+  }
 }

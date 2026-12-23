@@ -1,6 +1,7 @@
 /// <reference path="../worker-configuration.d.ts" />
 
 import { Hono } from 'hono';
+import {accountKeys} from './handlers/account-keys';
 // Import all handlers
 import * as deviceHandler from './handlers/device';
 import * as historyHandler from './handlers/history';
@@ -11,8 +12,8 @@ import * as sessionHandler from './handlers/session';
 import * as tokensHandler from './handlers/tokens';
 import * as topicsHandler from './handlers/topics';
 import * as vapidHandler from './handlers/vapid';
-import { authMiddleware } from './middleware/auth';
-import type { AuthEnv, PublicEnv } from './types';
+import { authMiddleware, pushAuth } from './middleware/auth';
+import type { AuthEnv, PublicEnv, PushEnv } from './types';
 
 const app = new Hono<PublicEnv>();
 
@@ -53,7 +54,9 @@ const deviceRouter = new Hono<AuthEnv>()
   .delete('/:id', ...deviceHandler.deleteDevice);
 
 // Push routes (Private)
-const pushRouter = new Hono<AuthEnv>().use(authMiddleware).post('/:topic', ...pushHandler.sendPush);
+const pushRouter = new Hono<PushEnv>()
+  .get('/:topic/keys', pushAuth, ...pushHandler.listRecipientKeys)
+  .post('/:topic', pushAuth, ...pushHandler.sendPush);
 
 const historyRouter = new Hono<AuthEnv>()
   .use(authMiddleware)
@@ -68,6 +71,7 @@ const topicsRouter = new Hono<AuthEnv>()
 
 const routes = app
   .get('/api/vapid', ...vapidHandler.getVapidPublicKey)
+  .route('/api/account-keys',accountKeys)
   .route('/api/auth/passkey', passkeyLogin)
   .route('/api/auth/passkeys', passkeyManagement)
   .route('/api/auth', sessionRouter)

@@ -24,9 +24,7 @@
   }
 
   // Reactive Derived Values for real-time curl preview
-  const tokenPart = $derived(
-    appState.apiToken ? ` -H "Authorization: Bearer ${appState.apiToken}"` : '',
-  );
+  const tokenPart = ' -H "Authorization: Bearer $AIRPOST_TOKEN"';
   let curlCommand = $derived.by(() => {
     const baseUrl = window.location.origin;
     const topic = appState.sendTopic || 'default';
@@ -75,7 +73,7 @@
   </label>
   <div class="grid gap-4 sm:grid-cols-2">
     <label>
-      跳转链接<Input type="url" placeholder="https://example.com" bind:value={appState.sendUrl} />
+      跳转链接<Input type="url" placeholder="留空时打开 Airpost 消息历史" bind:value={appState.sendUrl} />
     </label>
     <label>标签<Input placeholder="用逗号分隔多个标签" bind:value={appState.sendTags} /></label>
   </div>
@@ -97,7 +95,7 @@
   </div>
   <p>
     {appState.sendEncrypted
-      ? '标题、正文和链接在本机加密。仅发送给已配置密钥的订阅设备，主题和标签仍对服务器可见。'
+      ? '标题、正文和链接在本机加密。开启密钥同步后，各设备解锁即可阅读。主题和标签仍对服务器可见。'
       : '普通推送的内容对服务器可见。'}
   </p>
   <Button type="submit" class="h-11" disabled={appState.isSending || !appState.sendBody.trim()}>
@@ -116,8 +114,8 @@
     <p>请使用 <code>@airpost/sdk</code> 的 <code>sendEncrypted()</code> 方法在发送端加密。</p>
   {:else}
     <h2>curl 命令行集成</h2>
-    <p>此命令发送普通推送。复制时会带上设置中填写的 Token。</p>
-    <pre>{curlCommand.replace(tokenPart, tokenPart ? ' -H "Authorization: Bearer ****"' : '')}</pre>
+    <p>在设置中创建推送 Token，并将它设为终端环境变量 <code>AIRPOST_TOKEN</code>。复制的命令不含密钥。</p>
+    <pre>{curlCommand}</pre>
     <Button variant="outline" onclick={() => copyText(curlCommand)}>
       {isCopied ? '已复制' : '复制命令'}
     </Button>

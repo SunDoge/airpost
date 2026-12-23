@@ -1,36 +1,28 @@
-/**
- * Airpost E2EE 加密核心。
- *
- * 协议（v1）：ecdh-p256 + hkdf-sha256 + deflate + aes-256-gcm
- * - 每设备持有一对 ECDH P-256 身份密钥（公钥随订阅上报服务端，私钥仅存本地）
- * - 发送方为每条消息生成一个临时密钥对 epk，对每个接收设备：
- *     shared = ECDH(epk_priv, device_pub)
- *     key    = HKDF-SHA256(shared, salt=empty, info='webpush-worker/e2ee/v1')
- *
- * HKDF info 保留旧项目标识，以兼容改名前生成的密文。
- *     ct     = AES-256-GCM(key, iv, deflate(payload))
- * - payload 是 JSON.stringify({ title, body, url })，服务端全程只见密文
- * - 明文先 deflate 压缩再加密（compress-then-encrypt），以适配 RFC 8291
- *   的 4096 字节推送大小上限
- */
+import { Aes256Gcm, CipherSuite, DhkemP256HkdfSha256, HkdfSha256 } from '@hpke/core';
 
-const HKDF_INFO = new TextEncoder().encode('webpush-worker/e2ee/v1');
+// RFC 9180 Base mode. Each recipient gets a fresh single-use context.
+const suite = new CipherSuite({
+  kem: new DhkemP256HkdfSha256(),
+  kdf: new HkdfSha256(),
+  aead: new Aes256Gcm(),
+});
+const utf8 = new TextEncoder();
+const info = utf8.encode('airpost/push/v2');
 const ECDH_PARAMS = { name: 'ECDH', namedCurve: 'P-256' } as const;
 
-/**
- * RFC 8291 限制加密后的推送 body ≤ 4096 字节，aes128gcm 外层封装占 36 字节
- * （16B salt + 4B rs + 16B tag），因此应用层 JSON 最多 4060 字节。
- */
-export const PUSH_PAYLOAD_JSON_MAX = 4096 - 36;
+// 86 bytes of aes128gcm header + delimiter and 16-byte authentication tag.
+export const PUSH_PAYLOAD_JSON_MAX = 4096 - 103;
 
-/** 加密信封格式，随明文元数据一起提交给服务端，也会原样存入云端历史 */
+export interface HpkeRecipient {
+  device_id: string;
+  enc: string;
+  ct: string;
+}
+
 export interface EncryptedEnvelope {
-  v: 1;
-  alg: 'ecdh-p256+hkdf-sha256+aes-256-gcm+deflate';
-  /** 临时公钥（65 字节未压缩点的 base64url），所有 recipients 共用 */
-  epk: string;
-  /** 每设备一份密文（base64url 编码） */
-  recipients: Array<{ device_id: string; iv: string; ct: string }>;
+  v: 2;
+  key_id?: string;
+  recipients: HpkeRecipient[];
 }
 
 /** 接收设备及其 E2EE 身份公钥（JWK JSON 字符串） */
@@ -55,8 +47,8 @@ export interface IdentityKeyPair {
 
 function bytesToB64u(bytes: Uint8Array): string {
   let binary = '';
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
   }
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
@@ -87,11 +79,6 @@ export function importEcdhPublicKey(publicKeyJwk: string): Promise<CryptoKey> {
   return crypto.subtle.importKey('jwk', JSON.parse(publicKeyJwk), ECDH_PARAMS, true, []);
 }
 
-/** 导入临时公钥（65 字节未压缩点的 base64url） */
-function importEcdhPoint(epk: string): Promise<CryptoKey> {
-  return crypto.subtle.importKey('raw', b64uToBytes(epk), ECDH_PARAMS, true, []);
-}
-
 /** 生成一对设备身份密钥。私钥不可导出，只能通过 deriveBits 参与解密 */
 export async function generateIdentityKeyPair(): Promise<IdentityKeyPair> {
   const pair = await crypto.subtle.generateKey(ECDH_PARAMS, true, ['deriveBits']);
@@ -103,130 +90,86 @@ export async function generateIdentityKeyPair(): Promise<IdentityKeyPair> {
   return { publicKeyJwk: JSON.stringify(publicJwk), privateKey };
 }
 
-async function deriveAesKey(privateKey: CryptoKey, publicKey: CryptoKey): Promise<CryptoKey> {
-  const shared = await crypto.subtle.deriveBits(
-    { name: 'ECDH', public: publicKey },
-    privateKey,
-    256,
-  );
-  const hkdfKey = await crypto.subtle.importKey('raw', shared, 'HKDF', false, ['deriveBits']);
-  const keyBits = await crypto.subtle.deriveBits(
-    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: HKDF_INFO },
-    hkdfKey,
-    256,
-  );
-  return crypto.subtle.importKey('raw', keyBits, 'AES-GCM', false, ['encrypt', 'decrypt']);
+function aad(meta: PushMeta, id: string) {
+  return utf8.encode(JSON.stringify([meta.topic, meta.priority, meta.tags || '', id]));
 }
 
-/**
- * 镜像服务端为每台设备构建的推送 JSON（外层还会再套一层 RFC 8291 加密），
- * 估算其 UTF-8 字节大小，用于发送前的 4096 字节上限预检。
- */
-export function estimatePushSize(
-  epk: string,
-  recipient: { iv: string; ct: string },
-  meta: PushMeta,
-): number {
-  const json = JSON.stringify({
-    id: '00000000-0000-4000-8000-000000000000',
-    encrypted: true,
-    topic: meta.topic,
-    priority: meta.priority,
-    tags: meta.tags ?? '',
-    created_at: 1700000000,
-    epk,
-    iv: recipient.iv,
-    ct: recipient.ct,
-  });
-  return new TextEncoder().encode(json).length;
+export function estimatePushSize(recipient: HpkeRecipient, meta: PushMeta): number {
+  const uuid = '00000000-0000-4000-8000-000000000000';
+  return utf8.encode(
+    JSON.stringify({
+      id: uuid,
+      owner_id: uuid,
+      key_id: uuid,
+      encrypted: true,
+      v: 2,
+      topic: meta.topic,
+      priority: meta.priority,
+      tags: meta.tags ?? '',
+      created_at: 1700000000,
+      ...recipient,
+    }),
+  ).length;
 }
 
-/** 加密信封是否可以直接走实时推送（任一 recipient 超限即 false） */
 export function fitsPushLimit(envelope: EncryptedEnvelope, meta: PushMeta): boolean {
-  return envelope.recipients.every(
-    (r) => estimatePushSize(envelope.epk, r, meta) <= PUSH_PAYLOAD_JSON_MAX,
-  );
+  return envelope.recipients.every((r) => estimatePushSize(r, meta) <= PUSH_PAYLOAD_JSON_MAX);
 }
 
-/**
- * 为一组接收设备加密 payload（任意字符串，通常是 JSON.stringify({ title, body, url })）。
- * 返回的信封可整体提交给 POST /api/push/:topic（encrypted: true）。
- */
 export async function encryptMessage(
   payload: string,
-  recipients: Array<RecipientPublicKey>,
+  recipients: RecipientPublicKey[],
+  meta: PushMeta,
 ): Promise<EncryptedEnvelope> {
-  if (recipients.length === 0) {
-    throw new Error('encryptMessage requires at least one recipient');
+  if (!recipients.length) throw new Error('No HPKE recipients');
+  if (!Number.isInteger(meta.priority) || meta.priority < 1 || meta.priority > 5) {
+    throw new RangeError('Priority must be an integer from 1 to 5');
   }
-
-  const eph = await crypto.subtle.generateKey(ECDH_PARAMS, true, ['deriveBits']);
-  const rawEpk = new Uint8Array(await crypto.subtle.exportKey('raw', eph.publicKey));
-
-  const encrypted: EncryptedEnvelope['recipients'] = [];
-  for (const recipient of recipients) {
-    const devicePub = await importEcdhPublicKey(recipient.publicKeyJwk);
-    const aesKey = await deriveAesKey(eph.privateKey, devicePub);
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const ct = await crypto.subtle.encrypt(
-      { name: 'AES-GCM', iv },
-      aesKey,
-      await deflate(new TextEncoder().encode(payload)),
+  const compressed = await deflate(utf8.encode(payload));
+  const encrypted: HpkeRecipient[] = [];
+  for (const { deviceId, publicKeyJwk } of recipients) {
+    const recipientPublicKey = await importEcdhPublicKey(publicKeyJwk);
+    const { enc, ct } = await suite.seal(
+      { recipientPublicKey, info },
+      compressed,
+      aad(meta, deviceId),
     );
     encrypted.push({
-      device_id: recipient.deviceId,
-      iv: bytesToB64u(iv),
+      device_id: deviceId,
+      enc: bytesToB64u(new Uint8Array(enc)),
       ct: bytesToB64u(new Uint8Array(ct)),
     });
   }
-
-  return {
-    v: 1,
-    alg: 'ecdh-p256+hkdf-sha256+aes-256-gcm+deflate',
-    epk: bytesToB64u(rawEpk),
-    recipients: encrypted,
-  };
+  return { v: 2, recipients: encrypted };
 }
 
-/**
- * 解密单份密文（epk 为消息级临时公钥，iv/ct 来自某个 recipient）。
- * 私钥不匹配时抛出异常（GCM 校验失败）。
- */
-export async function decryptPayload(
-  recipient: { epk: string; iv: string; ct: string },
-  privateKey: CryptoKey,
-): Promise<string> {
-  const ephPub = await importEcdhPoint(recipient.epk);
-  const aesKey = await deriveAesKey(privateKey, ephPub);
-  const plain = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: b64uToBytes(recipient.iv) },
-    aesKey,
+// Supply both keys so the library never has to export the private key.
+async function open(recipient: HpkeRecipient, recipientKey: CryptoKeyPair, meta: PushMeta) {
+  const plain = await suite.open(
+    { recipientKey, info, enc: b64uToBytes(recipient.enc) },
     b64uToBytes(recipient.ct),
+    aad(meta, recipient.device_id),
   );
   return new TextDecoder().decode(await inflate(new Uint8Array(plain)));
 }
 
-/**
- * 解密整个信封：遍历 recipients，用本设备私钥逐一尝试（GCM 校验天然区分对错）。
- * 可传 deviceId 直接定位，省去逐个试错。
- */
 export async function decryptMessage(
   envelope: EncryptedEnvelope,
-  privateKey: CryptoKey,
-  deviceId?: string,
+  identity: IdentityKeyPair,
+  meta: PushMeta,
 ): Promise<string> {
-  const candidates = deviceId
-    ? envelope.recipients.filter((r) => r.device_id === deviceId)
-    : envelope.recipients;
-  for (const recipient of candidates) {
+  if (envelope.v !== 2) throw new Error('Unsupported Airpost envelope version');
+  const pair = {
+    privateKey: identity.privateKey,
+    publicKey: await importEcdhPublicKey(identity.publicKeyJwk),
+  };
+  for (const recipient of envelope.recipients) {
+    if (envelope.key_id && recipient.device_id !== envelope.key_id) continue;
     try {
-      return await decryptPayload(
-        { epk: envelope.epk, iv: recipient.iv, ct: recipient.ct },
-        privateKey,
-      );
+      return await open(recipient, pair, meta);
     } catch {
-      // 密钥不匹配，尝试下一个 recipient
+      // Device-mode history can contain ciphertexts for multiple devices.
     }
   }
-  throw new Error('No matching recipient: decryption failed');
+  throw new Error('HPKE decryption failed');
 }
