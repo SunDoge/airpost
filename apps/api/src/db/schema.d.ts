@@ -32,6 +32,7 @@ export interface D1Migrations {
 
 export interface Devices {
   created_at: Generated<number>;
+  e2ee_public_key: string | null;
   endpoint: string;
   id: string;
   last_seen_at: Generated<number>;
@@ -57,6 +58,7 @@ export interface InvitationCodes {
 export interface NotificationHistory {
   body: string;
   created_at: number;
+  encrypted: Generated<number>;
   expires_at: number;
   id: string;
   priority: Generated<number>;
@@ -64,6 +66,25 @@ export interface NotificationHistory {
   title: Generated<string>;
   topic: string;
   url: Generated<string>;
+  user_id: string;
+}
+
+export interface PasskeyChallenges {
+  challenge: string;
+  expires_at: number;
+  id: string;
+  origin: string;
+  user_id: string | null;
+}
+
+export interface Passkeys {
+  counter: number;
+  created_at: number;
+  id: string;
+  last_used_at: number | null;
+  name: string;
+  public_key: string;
+  rp_id: string;
   user_id: string;
 }
 
@@ -89,6 +110,8 @@ export interface DB {
   devices: Devices;
   invitation_codes: InvitationCodes;
   notification_history: NotificationHistory;
+  passkey_challenges: PasskeyChallenges;
+  passkeys: Passkeys;
   user_topics: UserTopics;
   users: Users;
 }

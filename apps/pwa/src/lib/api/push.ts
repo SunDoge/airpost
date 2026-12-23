@@ -25,3 +25,28 @@ export function sendPush(
     ),
   );
 }
+
+export function sendEncryptedPush(
+  authToken: string,
+  topic: string,
+  input: {
+    epk: string;
+    recipients: Array<{ device_id: string; iv: string; ct: string }>;
+    priority: number;
+    tags?: string;
+  },
+) {
+  return unwrap(
+    client.api.push[':topic'].$post(
+      {
+        param: { topic },
+        json: { encrypted: true, ...input },
+      },
+      {
+        headers: {
+          Authorization: `Bearer ${authToken}`,
+        },
+      },
+    ),
+  );
+}

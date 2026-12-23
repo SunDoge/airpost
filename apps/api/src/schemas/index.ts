@@ -1,1 +1,1 @@
-export * from '@webpush-worker/shared';
+export * from '@airpost/shared';

@@ -1,1 +1,1 @@
-export { generateSignature, verifySignature } from '@webpush-worker/shared';
+export { generateSignature, verifySignature } from '@airpost/shared';

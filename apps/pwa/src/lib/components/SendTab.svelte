@@ -1,149 +1,125 @@
 <script lang="ts">
-import {
-  Badge,
-  Block,
-  BlockTitle,
-  Button,
-  List,
-  ListButton,
-  ListInput,
-  ListItem,
-  Preloader,
-  Range,
-} from 'konsta/svelte';
-import { getPriorityBadge } from '../utils';
-import type { WebPushState } from '../webpush-state.svelte';
+  import { Input } from '$lib/components/ui/input';
+  import { Button } from '$lib/components/ui/button';
+  import { Switch } from '$lib/components/ui/switch';
+  import { Textarea } from '$lib/components/ui/textarea';
+  import { Badge } from '$lib/components/ui/badge';
+  import { getPriorityBadge } from '../utils';
+  import type { WebPushState } from '../webpush-state.svelte';
 
-interface Props {
-  appState: WebPushState;
-}
+  interface Props {
+    appState: WebPushState;
+  }
 
-let { appState }: Props = $props();
+  let { appState }: Props = $props();
 
-// Copy helper
-let isCopied = $state(false);
-function copyText(text: string) {
-  navigator.clipboard.writeText(text);
-  isCopied = true;
-  setTimeout(() => {
-    isCopied = false;
-  }, 2000);
-}
+  // Copy helper
+  let isCopied = $state(false);
+  function copyText(text: string) {
+    navigator.clipboard.writeText(text);
+    isCopied = true;
+    setTimeout(() => {
+      isCopied = false;
+    }, 2000);
+  }
 
-// Reactive Derived Values for real-time curl preview
-let curlCommand = $derived.by(() => {
-  const baseUrl = window.location.origin;
-  const tokenPart = appState.apiToken ? ` -H "Authorization: Bearer ${appState.apiToken}"` : '';
-  const topic = appState.sendTopic || 'default';
+  // Reactive Derived Values for real-time curl preview
+  const tokenPart = $derived(
+    appState.apiToken ? ` -H "Authorization: Bearer ${appState.apiToken}"` : '',
+  );
+  let curlCommand = $derived.by(() => {
+    const baseUrl = window.location.origin;
+    const topic = appState.sendTopic || 'default';
 
-  const payload = {
-    title: appState.sendTitle || undefined,
-    body: appState.sendBody || 'Hello from terminal!',
-    url: appState.sendUrl || undefined,
-    priority: appState.sendPriority !== 3 ? appState.sendPriority : undefined,
-    tags: appState.sendTags || undefined,
-  };
+    const payload = {
+      title: appState.sendTitle || undefined,
+      body: appState.sendBody || 'Hello from terminal!',
+      url: appState.sendUrl || undefined,
+      priority: appState.sendPriority !== 3 ? appState.sendPriority : undefined,
+      tags: appState.sendTags || undefined,
+    };
 
-  const jsonStr = JSON.stringify(payload, null, 2);
+    const jsonStr = JSON.stringify(payload, null, 2);
 
-  return `curl -X POST -H "Content-Type: application/json"${tokenPart} \\
+    return `curl -X POST -H "Content-Type: application/json"${tokenPart} \\
   -d '${jsonStr.replace(/'/g, "'\\''")}' \\
   ${baseUrl}/api/push/${topic}`;
-});
+  });
 </script>
 
-<BlockTitle>发送推送测试消息</BlockTitle>
-<List strong inset>
-  <ListInput
-    label="目标主题 (Topic)"
-    type="select"
-    dropdown
-    bind:value={appState.sendTopic}
-    disabled={appState.userTopics.length === 0}
-  >
-    {#if appState.userTopics.length === 0}
-      <option value="default">default</option>
-    {:else}
+<form
+  class="panel"
+  onsubmit={(e) => {
+    e.preventDefault();
+    appState.triggerPush();
+  }}
+>
+  <label>
+    目标主题
+    <select bind:value={appState.sendTopic} disabled={!appState.userTopics.length}>
       {#each appState.userTopics as topic}
         <option value={topic.name}>{topic.name}</option>
+      {:else}
+        <option value="default">default</option>
       {/each}
-    {/if}
-  </ListInput>
-  <ListInput
-    label="推送标题 (Title)"
-    type="text"
-    placeholder="通知框的大标题 (可选)"
-    bind:value={appState.sendTitle}
-  />
-  <ListInput
-    label="推送正文 (Message) *"
-    type="textarea"
-    placeholder="请输入想要发送的推送正文..."
-    bind:value={appState.sendBody}
-    inputClass="h-24"
-  />
-  <ListInput
-    label="点击跳转链接 (Click URL)"
-    type="url"
-    placeholder="https://example.com (可选)"
-    bind:value={appState.sendUrl}
-  />
-  <ListInput
-    label="标签/Emoji (Tags)"
-    type="text"
-    placeholder="warning, server_up (逗号分隔)"
-    bind:value={appState.sendTags}
-  />
-
-  <!-- Priority slider -->
-  <ListItem title="优先级 (Priority)">
-    {#snippet after()}
-      <div class="flex items-center gap-2">
-        <Badge class={getPriorityBadge(appState.sendPriority).class}>
-          {getPriorityBadge(appState.sendPriority).label}
-        </Badge>
-        <Range
-          bind:value={appState.sendPriority}
-          min={1}
-          max={5}
-          step={1}
-          class="w-24"
-        />
-      </div>
-    {/snippet}
-  </ListItem>
-</List>
-
-<Block>
-  <Button large rounded onclick={() => appState.triggerPush()} disabled={appState.isSending || !appState.sendBody} aria-busy={appState.isSending}>
-    {#if appState.isSending}<Preloader class="mr-2" />{/if}
-    立即发送
+    </select>
+  </label>
+  <label>标题<Input placeholder="可选" bind:value={appState.sendTitle} /></label>
+  <label>
+    正文<Textarea
+      class="min-h-28"
+      required
+      placeholder="输入推送内容…"
+      bind:value={appState.sendBody}
+    />
+  </label>
+  <div class="grid gap-4 sm:grid-cols-2">
+    <label>
+      跳转链接<Input type="url" placeholder="https://example.com" bind:value={appState.sendUrl} />
+    </label>
+    <label>标签<Input placeholder="用逗号分隔多个标签" bind:value={appState.sendTags} /></label>
+  </div>
+  <div class="row">
+    <label for="priority">优先级</label>
+    <Badge variant="secondary">{getPriorityBadge(appState.sendPriority).label}</Badge>
+    <input
+      id="priority"
+      type="range"
+      class="min-w-0 flex-1 accent-primary"
+      min="1"
+      max="5"
+      bind:value={appState.sendPriority}
+    />
+  </div>
+  <div class="row border-t pt-4">
+    <label for="encrypted">端到端加密 (E2EE)</label>
+    <Switch id="encrypted" bind:checked={appState.sendEncrypted} />
+  </div>
+  <p>
+    {appState.sendEncrypted
+      ? '标题、正文和链接在本机加密。仅发送给已配置密钥的订阅设备，主题和标签仍对服务器可见。'
+      : '普通推送的内容对服务器可见。'}
+  </p>
+  <Button type="submit" class="h-11" disabled={appState.isSending || !appState.sendBody.trim()}>
+    {appState.isSending ? '正在发送…' : '立即发送'}
   </Button>
-</Block>
+  {#if appState.sendStatus.message}
+    <div role="status" class={appState.sendStatus.success ? 'text-primary' : 'text-destructive'}>
+      {appState.sendStatus.message}
+    </div>
+  {/if}
+</form>
 
-<!-- Status Result -->
-{#if appState.sendStatus.message}
-  <List strong inset>
-    <ListItem
-      title={appState.sendStatus.success ? '推送已提交' : '推送失败'}
-      text={appState.sendStatus.message}
-    >
-      {#snippet after()}
-        <Badge>{appState.sendStatus.success ? '成功' : '失败'}</Badge>
-      {/snippet}
-    </ListItem>
-  </List>
-{/if}
-
-<!-- ================= CURL INTEGRATION PREVIEW ================= -->
-<BlockTitle>CURL 命令行集成</BlockTitle>
-<List strong inset>
-  <ListItem title="命令预览" text="适用于终端、定时任务和 CI/CD。">
-    {#snippet footer()}
-      <pre class="mt-3 overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-slate-950 p-3 font-mono text-xs text-emerald-400 select-all">{curlCommand}</pre>
-    {/snippet}
-  </ListItem>
-  <ListButton onclick={() => copyText(curlCommand)}>
-    {isCopied ? '已复制' : '复制命令'}
-  </ListButton>
-</List>
+<section class="panel">
+  {#if appState.sendEncrypted}
+    <h2>加密推送集成</h2>
+    <p>请使用 <code>@airpost/sdk</code> 的 <code>sendEncrypted()</code> 方法在发送端加密。</p>
+  {:else}
+    <h2>curl 命令行集成</h2>
+    <p>此命令发送普通推送。复制时会带上设置中填写的 Token。</p>
+    <pre>{curlCommand.replace(tokenPart, tokenPart ? ' -H "Authorization: Bearer ****"' : '')}</pre>
+    <Button variant="outline" onclick={() => copyText(curlCommand)}>
+      {isCopied ? '已复制' : '复制命令'}
+    </Button>
+  {/if}
+</section>

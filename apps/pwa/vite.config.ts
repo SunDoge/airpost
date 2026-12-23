@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
@@ -6,6 +7,7 @@ import { version } from './package.json' with { type: 'json' };
 
 // https://vitejs.dev/config/
 export default defineConfig({
+  resolve: { alias: { $lib: fileURLToPath(new URL('./src/lib', import.meta.url)) } },
   define: {
     __APP_VERSION__: JSON.stringify(version),
   },
@@ -25,9 +27,9 @@ export default defineConfig({
       },
 
       manifest: {
-        name: 'pwa',
-        short_name: 'pwa',
-        description: 'pwa',
+        name: 'Airpost',
+        short_name: 'Airpost',
+        description: 'A lightweight, self-hosted Web Push service.',
         theme_color: '#ffffff',
       },
 

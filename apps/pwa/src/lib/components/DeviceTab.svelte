@@ -1,178 +1,188 @@
 <script lang="ts">
-import { createTopicSchema } from '@webpush-worker/shared';
-import { Pencil, Trash2 } from '@lucide/svelte';
-import {
-  Badge,
-  BlockTitle,
-  Button,
-  Checkbox,
-  List,
-  ListButton,
-  ListInput,
-  ListItem,
-} from 'konsta/svelte';
-import { safeParse } from 'valibot';
-import { formatDate } from '../utils';
-import type { WebPushState } from '../webpush-state.svelte';
+  import { Pencil, Trash2 } from '@lucide/svelte';
+  import { createTopicSchema } from '@airpost/shared';
+  import { Button } from '$lib/components/ui/button';
+  import { Input } from '$lib/components/ui/input';
+  import { Badge } from '$lib/components/ui/badge';
+  import { Checkbox } from '$lib/components/ui/checkbox';
+  import { safeParse } from 'valibot';
+  import { formatDate } from '../utils';
+  import type { WebPushState } from '../webpush-state.svelte';
 
-interface Props {
-  appState: WebPushState;
-}
-
-let { appState }: Props = $props();
-
-// Local form state for new topic
-let newTopicName = $state('');
-let topicTouched = $state(false);
-let editingDeviceId = $state<string | null>(null);
-let editingDeviceName = $state('');
-
-const deviceStatus = $derived.by(() => {
-  if (appState.isRegisteredOnServer) {
-    return { title: '推送已就绪', text: '此浏览器已注册，可以接收通知。', badge: '已启用' };
+  interface Props {
+    appState: WebPushState;
   }
-  if (appState.subscriptionJson) {
-    return { title: '等待同步', text: '本地授权已完成，请绑定到当前账户。', badge: '未同步' };
-  }
-  return { title: '尚未启用', text: '注册此浏览器后即可接收推送。', badge: '未注册' };
-});
 
-const topicValidation = $derived(safeParse(createTopicSchema, { name: newTopicName.trim() }));
-const topicError = $derived(
-  topicTouched && !topicValidation.success ? (topicValidation.issues[0]?.message ?? null) : null,
-);
+  let { appState }: Props = $props();
 
-async function handleCreateTopic() {
-  topicTouched = true;
-  if (!topicValidation.success) return;
-  const cleanName = newTopicName.trim();
-  const success = await appState.createTopic(cleanName);
-  if (success) {
-    newTopicName = '';
-    topicTouched = false;
-    if (!appState.selectedTopics.includes(cleanName)) {
-      appState.selectedTopics = [...appState.selectedTopics, cleanName];
-      if (appState.isRegisteredOnServer) {
-        await appState.subscribeDevice();
+  // Local form state for new topic
+  let newTopicName = $state('');
+  let topicTouched = $state(false);
+  let editingDeviceId = $state<string | null>(null);
+  let editingDeviceName = $state('');
+
+  const deviceStatus = $derived.by(() => {
+    if (appState.isRegisteredOnServer) {
+      return { title: '推送已就绪', text: '此浏览器已注册，可以接收通知。', badge: '已启用' };
+    }
+    if (appState.subscriptionJson) {
+      return { title: '等待同步', text: '本地授权已完成，请绑定到当前账户。', badge: '未同步' };
+    }
+    return { title: '尚未启用', text: '注册此浏览器后即可接收推送。', badge: '未注册' };
+  });
+
+  const topicValidation = $derived(safeParse(createTopicSchema, { name: newTopicName.trim() }));
+  const topicError = $derived(
+    topicTouched && !topicValidation.success ? (topicValidation.issues[0]?.message ?? null) : null,
+  );
+
+  async function handleCreateTopic() {
+    topicTouched = true;
+    if (!topicValidation.success) return;
+    const cleanName = newTopicName.trim();
+    const success = await appState.createTopic(cleanName);
+    if (success) {
+      newTopicName = '';
+      topicTouched = false;
+      if (!appState.selectedTopics.includes(cleanName)) {
+        appState.selectedTopics = [...appState.selectedTopics, cleanName];
+        if (appState.isRegisteredOnServer) {
+          await appState.subscribeDevice();
+        }
       }
     }
   }
-}
 </script>
 
-<!-- ================= 1. LOCAL DEVICE STATUS ================= -->
-<BlockTitle>本机推送控制台</BlockTitle>
-<List strong inset>
-  <ListItem title={deviceStatus.title} text={deviceStatus.text}>
-    {#snippet after()}
-      <Badge>{deviceStatus.badge}</Badge>
-    {/snippet}
-  </ListItem>
-  <ListItem title="通知权限" after={appState.permission.toUpperCase()} />
-  <ListItem title="设备名称" after={appState.deviceName} />
-  <ListItem title="订阅主题" after={appState.selectedTopics.length > 0 ? appState.selectedTopics.join(', ') : '无'} />
+<section class="panel">
+  <div class="row">
+    <h2>{deviceStatus.title}</h2>
+    <Badge variant="secondary">{deviceStatus.badge}</Badge>
+  </div>
+  <p>{deviceStatus.text}</p>
+  <dl class="grid grid-cols-[auto_1fr] gap-3 [&_dt]:text-muted-foreground [&_dd]:text-right">
+    <dt>通知权限</dt>
+    <dd>
+      {appState.permission === 'granted'
+        ? '已允许'
+        : appState.permission === 'denied'
+          ? '已拒绝，请在浏览器设置中开启'
+          : '尚未授权'}
+    </dd>
+    <dt>设备名称</dt>
+    <dd>{appState.deviceName}</dd>
+    <dt>订阅主题</dt>
+    <dd>{appState.selectedTopics.join(', ') || '无'}</dd>
+  </dl>
   {#if appState.isRegisteredOnServer}
-    <ListButton
-      onclick={() => appState.unsubscribeDevice()}
-      colors={{ textIos: 'text-red-500', textMaterial: 'text-red-500' }}
-    >注销此设备</ListButton>
+    <Button variant="outline" class="text-destructive" onclick={() => appState.unsubscribeDevice()}>
+      注销此设备
+    </Button>
   {:else}
-    <ListButton onclick={() => appState.subscribeDevice()}>注册并允许推送</ListButton>
+    <Button onclick={() => appState.subscribeDevice()}>注册并允许推送</Button>
   {/if}
-</List>
+</section>
 
-<!-- ================= 2. TOPICS SUBSCRIPTION & MANAGEMENT ================= -->
-<BlockTitle>主题订阅</BlockTitle>
-<List strong inset>
-  {#if appState.userTopics.length > 0}
-    {#each appState.userTopics as topic}
-      <ListItem title={topic.name}>
-          {#snippet media()}
-            <Checkbox
-              checked={appState.selectedTopics.includes(topic.name)}
-              onchange={async (e) => {
-                const input = e.currentTarget as unknown as HTMLInputElement;
-                if (input.checked) {
-                  if (!appState.selectedTopics.includes(topic.name)) {
-                    appState.selectedTopics = [...appState.selectedTopics, topic.name];
-                  }
-                } else {
-                  appState.selectedTopics = appState.selectedTopics.filter(t => t !== topic.name);
-                }
-                // 如果设备已经在云端注册，自动同步到服务器
-                if (appState.isRegisteredOnServer) {
-                  await appState.subscribeDevice();
-                }
-              }}
-            />
-          {/snippet}
-          {#snippet after()}
-            <div class="flex items-center gap-2">
-              {#if topic.name === 'default'}
-                <Badge colors={{ bg: 'bg-indigo-500/10 text-indigo-400' }} class="text-2xs border border-indigo-500/20">
-                  默认
-                </Badge>
-              {:else}
-                <Button
-                  small
-                  clear
-                  onclick={() => appState.deleteTopic(topic.name)}
-                  colors={{ textIos: 'text-red-500', textMaterial: 'text-red-500' }}
-                >
-                  删除
-                </Button>
-              {/if}
-            </div>
-          {/snippet}
-      </ListItem>
-    {/each}
-  {:else}
-    <ListItem title="暂无推送主题" text="创建一个主题后即可分类发送通知。" />
-  {/if}
-  <ListInput
-    label="新建主题"
-    type="text"
-    placeholder="如 home-assistant"
-    bind:value={newTopicName}
-    error={topicError ?? undefined}
-    info="仅允许字母、数字、下划线和中划线"
-    clearButton={newTopicName.length > 0}
-    onClear={() => { newTopicName = ''; topicTouched = false; }}
-    oninput={() => { topicTouched = true; }}
-    onkeydown={(e) => { if (e.key === 'Enter') handleCreateTopic(); }}
-  />
-  <ListButton onclick={handleCreateTopic}>添加主题</ListButton>
-</List>
-
-<!-- ================= 3. PAIRED DEVICES LIST ================= -->
-<BlockTitle>云端已配对设备 ({appState.devicesList.length})</BlockTitle>
-{#if appState.devicesList.length === 0}
-  <List strong inset>
-    <ListItem title="暂无已配对设备" text="注册当前浏览器后，它会显示在这里。" />
-  </List>
-{:else}
-  <List strong inset>
-    {#each appState.devicesList as dev}
-      {@const isSelf = dev.endpoint === appState.localEndpoint}
-      <ListItem
-        title={dev.name}
-        text={`注册: ${formatDate(dev.created_at)} · 最近活跃: ${formatDate(dev.last_seen_at)}`}
-      >
-        {#snippet after()}
-          <div class="flex items-center gap-1">
-            {#if isSelf}<span class="text-xs text-slate-400">本机</span>{/if}
-            <Button small clear aria-label="重命名设备" onclick={() => { editingDeviceId = dev.id; editingDeviceName = dev.name; }}><Pencil size="16" /></Button>
-            <Button small clear aria-label="删除设备" onclick={() => appState.deleteRemoteDevice(dev.id)} colors={{ textIos: 'text-red-500', textMaterial: 'text-red-500' }}><Trash2 size="16" /></Button>
-          </div>
-        {/snippet}
-      </ListItem>
-      {#if editingDeviceId === dev.id}
-        <div class="flex gap-2 px-4 pb-3">
-          <input class="min-w-0 flex-1 rounded border border-slate-300 bg-transparent px-2 py-1" bind:value={editingDeviceName} maxlength="80" />
-          <Button small onclick={async () => { if (await appState.renameDevice(dev.id, editingDeviceName)) editingDeviceId = null; }}>保存</Button>
-          <Button small outline onclick={() => editingDeviceId = null}>取消</Button>
-        </div>
+<section class="panel">
+  <h2>主题订阅</h2>
+  {#each appState.userTopics as topic}
+    <div class="row">
+      <label class="flex flex-1 cursor-pointer items-center gap-3 py-2">
+        <Checkbox
+          aria-label={topic.name}
+          checked={appState.selectedTopics.includes(topic.name)}
+          onCheckedChange={async (checked) => {
+            appState.selectedTopics = checked
+              ? [...appState.selectedTopics, topic.name]
+              : appState.selectedTopics.filter((t) => t !== topic.name);
+            if (appState.isRegisteredOnServer) await appState.subscribeDevice();
+          }}
+        />
+        {topic.name}
+      </label>
+      {#if topic.name === 'default'}
+        <Badge variant="secondary">默认</Badge>
+      {:else}
+        <Button
+          variant="ghost"
+          class="text-destructive"
+          onclick={() => appState.deleteTopic(topic.name)}
+        >
+          删除
+        </Button>
       {/if}
-    {/each}
-  </List>
-{/if}
+    </div>
+  {:else}
+    <p>暂无主题，创建后即可分类发送通知。</p>
+  {/each}
+  <form
+    class="row"
+    onsubmit={(e) => {
+      e.preventDefault();
+      handleCreateTopic();
+    }}
+  >
+    <Input
+      aria-label="新建主题"
+      placeholder="如 home-assistant"
+      bind:value={newTopicName}
+      oninput={() => (topicTouched = true)}
+    />
+    <Button type="submit" variant="outline">添加主题</Button>
+  </form>
+  {#if topicError}<span role="alert" class="text-destructive">{topicError}</span>
+  {:else}<small>仅允许字母、数字、下划线和中划线</small>{/if}
+</section>
+
+<section class="panel">
+  <h2>已配对设备 · {appState.devicesList.length}</h2>
+  {#each appState.devicesList as dev}
+    <div class="row border-t pt-4">
+      <div class="min-w-0">
+        <div class="mb-1 flex flex-wrap items-center gap-2 font-medium">
+          {dev.name}
+          {#if dev.endpoint === appState.localEndpoint}<Badge variant="secondary">本机</Badge>{/if}
+          {#if dev.e2ee_public_key}<Badge variant="outline">E2EE</Badge>{/if}
+        </div>
+        <small>注册于 {formatDate(dev.created_at)} · 最近活跃 {formatDate(dev.last_seen_at)}</small>
+      </div>
+      <div class="flex">
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="重命名设备"
+          onclick={() => {
+            editingDeviceId = dev.id;
+            editingDeviceName = dev.name;
+          }}
+        >
+          <Pencil />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          class="text-destructive"
+          aria-label="删除设备"
+          onclick={() => appState.deleteRemoteDevice(dev.id)}
+        >
+          <Trash2 />
+        </Button>
+      </div>
+    </div>
+    {#if editingDeviceId === dev.id}
+      <div class="flex gap-2">
+        <Input aria-label="设备名称" bind:value={editingDeviceName} maxlength={80} />
+        <Button
+          onclick={async () => {
+            if (await appState.renameDevice(dev.id, editingDeviceName)) editingDeviceId = null;
+          }}
+        >
+          保存
+        </Button>
+        <Button variant="outline" onclick={() => (editingDeviceId = null)}>取消</Button>
+      </div>
+    {/if}
+  {:else}
+    <p>注册当前浏览器后，它会显示在这里。</p>
+  {/each}
+</section>

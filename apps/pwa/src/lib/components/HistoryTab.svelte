@@ -1,203 +1,163 @@
 <script lang="ts">
-import { AlertCircle, AlertTriangle, Bell, ExternalLink, HelpCircle, Info } from '@lucide/svelte';
-import {
-  Badge,
-  Block,
-  BlockTitle,
-  Icon,
-  List,
-  ListButton,
-  ListInput,
-  ListItem,
-  Searchbar,
-} from 'konsta/svelte';
-import { formatDate, getPriorityBadge } from '../utils';
-import type { WebPushState } from '../webpush-state.svelte';
+  import { AlertCircle, AlertTriangle, Bell, ExternalLink, HelpCircle, Info } from '@lucide/svelte';
+  import { Button } from '$lib/components/ui/button';
+  import { Input } from '$lib/components/ui/input';
+  import { Badge } from '$lib/components/ui/badge';
+  import { formatDate, getPriorityBadge } from '../utils';
+  import type { WebPushState } from '../webpush-state.svelte';
 
-interface Props {
-  appState: WebPushState;
-}
-
-let { appState }: Props = $props();
-
-// Filter states
-let searchQuery = $state('');
-let selectedTopic = $state('all');
-let selectedPriority = $state('all');
-
-// Extract unique topics from history dynamically
-let uniqueTopics = $derived.by(() => {
-  const topics = new Set<string>();
-  for (const msg of appState.historyList) {
-    if (msg.topic) {
-      topics.add(msg.topic);
-    }
+  interface Props {
+    appState: WebPushState;
   }
-  return Array.from(topics).sort();
-});
 
-// Reactively filter history
-let filteredHistory = $derived.by(() => {
-  return appState.historyList.filter((msg: any) => {
-    // 1. Text Search (title or body)
-    if (searchQuery.trim() !== '') {
-      const q = searchQuery.toLowerCase();
-      const titleMatch = (msg.title || '').toLowerCase().includes(q);
-      const bodyMatch = (msg.body || '').toLowerCase().includes(q);
-      const tagsMatch = (msg.tags || '').toLowerCase().includes(q);
-      if (!titleMatch && !bodyMatch && !tagsMatch) {
-        return false;
+  let { appState }: Props = $props();
+
+  // Filter states
+  let searchQuery = $state('');
+  let selectedTopic = $state('');
+  let selectedPriority = $state('all');
+
+  // Extract unique topics from history dynamically
+  let uniqueTopics = $derived.by(() => {
+    const topics = new Set<string>();
+    for (const msg of appState.historyList) {
+      if (msg.topic) {
+        topics.add(msg.topic);
       }
     }
-
-    // 2. Topic Filter
-    if (selectedTopic !== 'all') {
-      if (msg.topic !== selectedTopic) {
-        return false;
-      }
-    }
-
-    // 3. Priority Filter
-    if (selectedPriority !== 'all') {
-      if (msg.priority !== Number(selectedPriority)) {
-        return false;
-      }
-    }
-
-    return true;
+    return Array.from(topics).sort();
   });
-});
 
-function getPriorityIcon(prio: number) {
-  switch (prio) {
-    case 1:
-      return { icon: HelpCircle, color: 'text-slate-400', bg: 'bg-slate-500/10' };
-    case 2:
-      return { icon: Info, color: 'text-emerald-400', bg: 'bg-emerald-500/10' };
-    case 3:
-      return { icon: Bell, color: 'text-blue-400', bg: 'bg-blue-500/10' };
-    case 4:
-      return { icon: AlertTriangle, color: 'text-amber-400', bg: 'bg-amber-500/10' };
-    case 5:
-      return { icon: AlertCircle, color: 'text-red-400', bg: 'bg-red-500/10 animate-pulse' };
-    default:
-      return { icon: Bell, color: 'text-blue-400', bg: 'bg-blue-500/10' };
+  // Reactively filter history
+  let filteredHistory = $derived.by(() => {
+    return appState.historyList.filter((msg: any) => {
+      // 1. Text Search (title or body)
+      if (searchQuery.trim() !== '') {
+        const q = searchQuery.toLowerCase();
+        const titleMatch = (msg.title || '').toLowerCase().includes(q);
+        const bodyMatch = (msg.body || '').toLowerCase().includes(q);
+        const tagsMatch = (msg.tags || '').toLowerCase().includes(q);
+        if (!titleMatch && !bodyMatch && !tagsMatch) {
+          return false;
+        }
+      }
+
+      // 2. Topic Filter
+      if (selectedTopic !== '') {
+        if (msg.topic !== selectedTopic) {
+          return false;
+        }
+      }
+
+      // 3. Priority Filter
+      if (selectedPriority !== 'all') {
+        if (msg.priority !== Number(selectedPriority)) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+  });
+
+  function getPriorityIcon(prio: number) {
+    switch (prio) {
+      case 1:
+        return { icon: HelpCircle, color: 'text-slate-400', bg: 'bg-slate-500/10' };
+      case 2:
+        return { icon: Info, color: 'text-emerald-400', bg: 'bg-emerald-500/10' };
+      case 3:
+        return { icon: Bell, color: 'text-blue-400', bg: 'bg-blue-500/10' };
+      case 4:
+        return { icon: AlertTriangle, color: 'text-amber-400', bg: 'bg-amber-500/10' };
+      case 5:
+        return { icon: AlertCircle, color: 'text-red-400', bg: 'bg-red-500/10' };
+      default:
+        return { icon: Bell, color: 'text-blue-400', bg: 'bg-blue-500/10' };
+    }
   }
-}
 </script>
 
-<BlockTitle>消息历史 (近 50 条，云端保留 30 天)</BlockTitle>
-
-<!-- Filter Console -->
-<Block class="mb-3!">
-  <Searchbar
+<section class="panel">
+  <div class="row">
+    <h2>消息历史</h2>
+    <small>最近 50 条 · 云端保留 30 天</small>
+  </div>
+  <Input
+    type="search"
+    aria-label="搜索历史"
     placeholder="搜索标题、正文或标签"
     bind:value={searchQuery}
-    onClear={() => (searchQuery = '')}
   />
-</Block>
-<List strong inset>
-  <ListInput
-    label="订阅主题 (Topic)"
-    type="select"
-    bind:value={selectedTopic}
-  >
-    <option value="all">所有主题 ({uniqueTopics.length})</option>
-    {#each uniqueTopics as topic}
-      <option value={topic}>#{topic}</option>
-    {/each}
-  </ListInput>
-  <ListInput
-    label="优先级 (Priority)"
-    type="select"
-    bind:value={selectedPriority}
-  >
-    <option value="all">所有优先级</option>
-    <option value="1">1 - 最低 (Very Low)</option>
-    <option value="2">2 - 低 (Low)</option>
-    <option value="3">3 - 普通 (Normal)</option>
-    <option value="4">4 - 高 (High)</option>
-    <option value="5">5 - 紧急 (Critical)</option>
-  </ListInput>
-</List>
-
-{#if filteredHistory.length === 0}
-  <List strong inset>
-    <ListItem
-      title={appState.historyList.length === 0 ? '暂无消息历史' : '没有匹配的消息'}
-      text={appState.historyList.length === 0 ? '发送通知后，最近 30 天的记录会显示在这里。' : '请尝试调整搜索内容或筛选条件。'}
-    />
-    {#if appState.historyList.length > 0}
-      <ListButton onclick={() => { searchQuery = ''; selectedTopic = 'all'; selectedPriority = 'all'; }}>
-        清除筛选条件
-      </ListButton>
-    {/if}
-  </List>
-{:else}
-  <List strong inset>
-    {#each filteredHistory as msg}
-      {@const badge = getPriorityBadge(msg.priority)}
-      {@const prioMeta = getPriorityIcon(msg.priority)}
-      {@const IconComponent = prioMeta.icon}
-
-      <ListItem
-        title={msg.title || '通知推送'}
-        subtitle={msg.body}
-        link={!!msg.url}
-        onclick={() => msg.url && window.open(msg.url, '_blank', 'noopener,noreferrer')}
-        class="group"
-      >
-        <!-- Icon / Media on the left -->
-        {#snippet media()}
-          <Icon class="{prioMeta.bg} {prioMeta.color}">
-            <IconComponent size="18" />
-          </Icon>
-        {/snippet}
-
-        <!-- Header: topic badge + timestamp -->
-        {#snippet header()}
-          <div class="flex items-center gap-2 mb-1">
-            <Badge class="bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 font-mono text-[9px] px-1">
-              #{msg.topic}
-            </Badge>
-            <span class="text-[9px] text-slate-500 font-mono">{formatDate(msg.created_at)}</span>
+  <div class="grid grid-cols-2 gap-3">
+    <select aria-label="主题" bind:value={selectedTopic}>
+      <option value="">所有主题</option>
+      {#each uniqueTopics as topic}<option value={topic}>#{topic}</option>{/each}
+    </select>
+    <select aria-label="优先级" bind:value={selectedPriority}>
+      <option value="all">所有优先级</option>
+      {#each ['最低', '低', '普通', '高', '紧急'] as label, i}<option value={String(i + 1)}>
+          {i + 1} · {label}
+        </option>{/each}
+    </select>
+  </div>
+  {#each filteredHistory as msg}
+    {@const meta = getPriorityIcon(msg.priority)}
+    {@const Icon = meta.icon}
+    <article class="flex gap-3 border-t pt-5">
+      <div class="grid size-9 shrink-0 place-items-center rounded-lg {meta.bg} {meta.color}">
+        <Icon size={18} />
+      </div>
+      <div class="min-w-0 flex-1 space-y-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <Badge variant="secondary" class="max-w-full whitespace-normal">#{msg.topic}</Badge>
+          <Badge variant="outline">{getPriorityBadge(msg.priority).label}</Badge>
+          {#if msg.encrypted}<Badge>加密</Badge>{/if}
+          <small class="ml-auto">{formatDate(msg.created_at)}</small>
+        </div>
+        <h3 class="font-semibold">{msg.title || '通知推送'}</h3>
+        <p class="whitespace-pre-wrap">{msg.body}</p>
+        {#if msg.tags}
+          <div class="flex flex-wrap gap-1">
+            {#each msg.tags.split(',') as tag}<Badge
+                variant="secondary"
+                class="max-w-full whitespace-normal"
+              >
+                {tag.trim()}
+              </Badge>{/each}
           </div>
-        {/snippet}
-
-        <!-- Right: priority badge & link indicator -->
-        {#snippet after()}
-          <div class="flex items-center gap-1.5 ml-2 self-start mt-4">
-            <Badge class="{badge.class} text-[9px] px-1.5 py-0.5">
-              {badge.label}
-            </Badge>
-            {#if msg.url}
-              <ExternalLink size="12" class="text-indigo-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
-            {/if}
-          </div>
-        {/snippet}
-
-        <!-- Footer: tags + link preview -->
-        {#snippet footer()}
-          {#if msg.tags || msg.url}
-            <div class="space-y-1.5 mt-2">
-              {#if msg.tags}
-                <div class="flex gap-1 flex-wrap">
-                  {#each msg.tags.split(',') as tag}
-                    <Badge class="bg-slate-800/80 border border-slate-700/30 text-slate-400 text-[8px] px-1.5 rounded-md font-mono">
-                      🏷️ {tag.trim()}
-                    </Badge>
-                  {/each}
-                </div>
-              {/if}
-              {#if msg.url}
-                <div class="text-[9px] text-indigo-400/80 font-medium flex items-center gap-0.5 group-hover:text-indigo-400 transition-colors truncate">
-                  链接: {msg.url}
-                </div>
-              {/if}
-            </div>
-          {/if}
-        {/snippet}
-      </ListItem>
-    {/each}
-  </List>
-{/if}
+        {/if}
+        {#if msg.url && /^https?:\/\//i.test(msg.url)}
+          <a
+            class="block text-primary underline underline-offset-4"
+            href={msg.url}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {msg.url}
+            <ExternalLink class="inline size-3" />
+          </a>
+        {/if}
+      </div>
+    </article>
+  {:else}
+    <div class="space-y-3 py-7 text-center">
+      <Bell class="mx-auto text-muted-foreground" />
+      {#if appState.historyList.length}
+        <p>没有匹配的消息</p>
+        <Button
+          variant="outline"
+          onclick={() => {
+            searchQuery = '';
+            selectedTopic = '';
+            selectedPriority = 'all';
+          }}
+        >
+          清除筛选条件
+        </Button>
+      {:else}
+        <p>暂无消息，发送通知后可在这里查看。</p>
+      {/if}
+    </div>
+  {/each}
+</section>

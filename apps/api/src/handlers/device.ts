@@ -1,25 +1,54 @@
 import { sValidator } from '@hono/standard-validator';
-import { batch, type BatchQuery } from '@sundoge/kysely-d1';
+import { type BatchQuery, batch } from '@sundoge/kysely-d1';
 import { createFactory } from 'hono/factory';
 import { getDb } from '../db';
-import { renameDeviceSchema, subscribeSchema } from '../schemas';
+import { listDevicesQuerySchema, renameDeviceSchema, subscribeSchema } from '../schemas';
 import type { AuthEnv } from '../types';
 
 const factory = createFactory<AuthEnv>();
 
-export const listDevices = factory.createHandlers(async (c) => {
-  const user = c.var.user;
-  const { db } = getDb(c.env.DB);
+// 校验 E2EE 公钥是可导入的 EC P-256 JWK，防止入库脏数据
+async function parseE2eePublicKey(jwk: string | undefined): Promise<string | null | undefined> {
+  if (jwk === undefined) return undefined;
+  if (!jwk) return null;
+  try {
+    const key = JSON.parse(jwk);
+    await crypto.subtle.importKey('jwk', key, { name: 'ECDH', namedCurve: 'P-256' }, true, []);
+    return jwk;
+  } catch {
+    return 'invalid';
+  }
+}
 
-  const data = await db
-    .selectFrom('devices')
-    .select(['id', 'name', 'endpoint', 'created_at', 'last_seen_at'])
-    .where('user_id', '=', user.id)
-    .orderBy('last_seen_at', 'desc')
-    .execute();
+export const listDevices = factory.createHandlers(
+  sValidator('query', listDevicesQuerySchema),
+  async (c) => {
+    const user = c.var.user;
+    const topic = c.req.valid('query').topic;
+    const { db } = getDb(c.env.DB);
 
-  return c.json({ code: 'ok' as const, data });
-});
+    let query = db
+      .selectFrom('devices')
+      .select(['id', 'name', 'endpoint', 'e2ee_public_key', 'created_at', 'last_seen_at'])
+      .where('user_id', '=', user.id);
+
+    if (topic) {
+      query = query.where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom('device_topics')
+            .select('device_id')
+            .whereRef('device_topics.device_id', '=', 'devices.id')
+            .where('device_topics.topic', '=', topic),
+        ),
+      );
+    }
+
+    const data = await query.orderBy('last_seen_at', 'desc').execute();
+
+    return c.json({ code: 'ok' as const, data });
+  },
+);
 
 export const subscribeDevice = factory.createHandlers(
   sValidator('json', subscribeSchema),
@@ -71,6 +100,14 @@ export const subscribeDevice = factory.createHandlers(
       );
     }
 
+    const e2eePublicKey = await parseE2eePublicKey(body.e2eePublicKey);
+    if (e2eePublicKey === 'invalid') {
+      return c.json(
+        { code: 'invalid_params' as const, msg: 'e2eePublicKey must be a valid EC P-256 JWK' },
+        400,
+      );
+    }
+
     const deviceId = endpointOwner?.id ?? crypto.randomUUID();
 
     const queries: BatchQuery[] = [];
@@ -82,22 +119,22 @@ export const subscribeDevice = factory.createHandlers(
           .set({
             name: body.name,
             subscription: subStr,
+            ...(e2eePublicKey !== undefined ? { e2ee_public_key: e2eePublicKey } : {}),
             last_seen_at: Math.floor(Date.now() / 1000),
           })
           .where('id', '=', deviceId),
       );
     } else {
       queries.push(
-        db
-          .insertInto('devices')
-          .values({
-            id: deviceId,
-            user_id: user.id,
-            name: body.name,
-            endpoint: body.endpoint,
-            subscription: subStr,
-            last_seen_at: Math.floor(Date.now() / 1000),
-          }),
+        db.insertInto('devices').values({
+          id: deviceId,
+          user_id: user.id,
+          name: body.name,
+          endpoint: body.endpoint,
+          subscription: subStr,
+          e2ee_public_key: e2eePublicKey ?? null,
+          last_seen_at: Math.floor(Date.now() / 1000),
+        }),
       );
     }
 

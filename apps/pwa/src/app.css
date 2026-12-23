@@ -1,2 +1,75 @@
 @import "tailwindcss";
-@import "konsta/svelte/theme.css";
+@import "tw-animate-css";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --background: #f4f8f8;
+  --foreground: #142f36;
+  --card: #fff;
+  --primary: #107479;
+  --primary-foreground: white;
+  --muted: #edf3f4;
+  --muted-foreground: #536b74;
+  --accent: #d9efeb;
+  --border: #dbe6e7;
+  --input: #bdcfd2;
+  --destructive: #bb263b;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #10191c;
+  --foreground: #edfaf9;
+  --card: #182529;
+  --primary: #77d5cf;
+  --primary-foreground: #102629;
+  --muted: #23363c;
+  --muted-foreground: #aac1c6;
+  --accent: #224446;
+  --border: #34464b;
+  --input: #51696f;
+  --destructive: #ff8991;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-destructive: var(--destructive);
+  --color-card-foreground: var(--foreground);
+  --color-secondary: var(--muted);
+  --color-secondary-foreground: var(--foreground);
+  --color-accent-foreground: var(--foreground);
+  --color-ring: var(--primary);
+  --color-popover: var(--card);
+  --color-popover-foreground: var(--foreground);
+}
+
+@layer base {
+  * { @apply border-border; }
+  body { @apply bg-background text-foreground text-sm antialiased; }
+  h2 { @apply text-base font-semibold tracking-tight; }
+  p, small { @apply text-muted-foreground leading-relaxed; }
+  small { @apply text-xs; }
+  button:enabled { cursor: pointer; }
+  label { @apply grid min-w-0 gap-2 font-medium; }
+  select { @apply w-full min-w-0 rounded-md border border-input bg-card px-3 py-2 text-base md:text-sm focus-visible:outline-primary; }
+  pre { @apply rounded-md bg-muted p-4 font-mono text-xs leading-5 break-all whitespace-pre-wrap select-all; }
+}
+
+@layer components {
+  .row { @apply flex items-center justify-between gap-3; }
+  .panel { @apply grid min-w-0 gap-4 rounded-xl border bg-card p-5 shadow-xs sm:p-6; grid-template-columns: minmax(0,1fr); overflow-wrap:anywhere; }
+  .notice { @apply fixed left-1/2 z-40 w-max max-w-[92vw] -translate-x-1/2 rounded-xl border bg-card px-4 py-3 shadow-lg; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms; transition-duration: 0.01ms; }
+}

@@ -1,10 +1,10 @@
 {
-  "name": "@webpush-worker/api",
+  "name": "@airpost/api",
   "type": "module",
   "main": "./src/index.ts",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy --minify",
+    "deploy": "wrangler deploy --config wrangler.jsonc --minify",
     "check": "tsc --noEmit -p tsconfig.json",
     "cf-typegen": "wrangler types --env-interface CloudflareBindings",
     "gen-schema": "node scripts/gen-shema.ts",
@@ -14,14 +14,15 @@
     "db:apply:remote": "wrangler d1 migrations apply webpush-db --remote"
   },
   "dependencies": {
+    "@airpost/shared": "workspace:*",
     "@hono/standard-validator": "^0.4.0",
+    "@simplewebauthn/server": "^14.2.1",
     "@sundoge/kysely-d1": "^0.3.0",
     "hono": "^4.12.27",
     "kysely": "^0.29.2",
+    "ts-pattern": "^5.9.0",
     "valibot": "^1.4.2",
-    "@webpush-worker/shared": "workspace:*",
-    "webpush-webcrypto": "^1.0.5",
-    "ts-pattern": "^5.9.0"
+    "webpush-webcrypto": "^1.0.5"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20260906.1",

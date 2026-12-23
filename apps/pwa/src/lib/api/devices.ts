@@ -4,11 +4,16 @@ function authHeaders(authToken: string) {
   return { Authorization: `Bearer ${authToken}` };
 }
 
-export function listDevices(authToken: string) {
+export function listDevices(authToken: string, topic?: string) {
   return unwrap(
-    client.api.devices.$get(undefined, {
-      headers: authHeaders(authToken),
-    }),
+    client.api.devices.$get(
+      {
+        query: topic ? { topic } : {},
+      },
+      {
+        headers: authHeaders(authToken),
+      },
+    ),
   );
 }
 
@@ -19,6 +24,7 @@ export function subscribeDevice(
     endpoint: string;
     subscription: { endpoint: string; keys: { p256dh: string; auth: string } };
     topics: string;
+    e2eePublicKey?: string;
   },
 ) {
   return unwrap(

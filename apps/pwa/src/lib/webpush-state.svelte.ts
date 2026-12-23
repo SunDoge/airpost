@@ -1,3 +1,9 @@
+import {
+  decryptMessage,
+  type EncryptedEnvelope,
+  encryptMessage,
+  fitsPushLimit,
+} from '@airpost/sdk';
 import { match } from 'ts-pattern';
 import * as authApi from './api/auth';
 import { setTokenRefreshHandler } from './api/client';
@@ -9,6 +15,7 @@ import * as tokenApi from './api/tokens';
 import * as topicApi from './api/topics';
 import * as vapidApi from './api/vapid';
 import { getDefaultDeviceName } from './device-info';
+import { ensureIdentityKey, getIdentityPrivateKey } from './e2ee';
 import { loadRecentNotifications, replaceNotifications } from './history-store';
 import { decodeUserFromToken } from './utils/jwt';
 import { urlBase64ToUint8Array } from './utils/push';
@@ -48,6 +55,8 @@ export class WebPushState {
   sendUrl = $state('');
   sendPriority = $state(3); // 1-5
   sendTags = $state('');
+  // E2EE 端到端加密推送开关：开启后内容在本地加密，服务端只见密文
+  sendEncrypted = $state(localStorage.getItem('webpush_send_encrypted') === '1');
   isSending = $state(false);
   sendStatus = $state({ success: false, message: '' });
 
@@ -58,17 +67,7 @@ export class WebPushState {
   turnstileSiteKey = $state<string | null>(null);
 
   // Native mobile configuration
-  themeMode = $state(localStorage.getItem('webpush_theme_mode') || 'ios'); // 'auto' | 'ios' | 'material'
-  isIOS = $state(false);
-  theme = $derived<'ios' | 'material'>(
-    this.themeMode === 'ios'
-      ? 'ios'
-      : this.themeMode === 'material'
-        ? 'material'
-        : this.isIOS
-          ? 'ios'
-          : 'material',
-  );
+  themeMode = $state(localStorage.getItem('airpost_color_mode') || 'auto');
 
   // Global Toast / Notification State
   toastOpened = $state(false);
@@ -122,7 +121,10 @@ export class WebPushState {
       localStorage.setItem('webpush_current_tab', this.currentTab);
     });
     $effect(() => {
-      localStorage.setItem('webpush_theme_mode', this.themeMode);
+      localStorage.setItem('airpost_color_mode', this.themeMode);
+    });
+    $effect(() => {
+      localStorage.setItem('webpush_send_encrypted', this.sendEncrypted ? '1' : '0');
     });
     // Sync selectedTopics to topics string
     $effect(() => {
@@ -164,11 +166,6 @@ export class WebPushState {
     if (!this.deviceName.trim() || this.deviceName === 'My Mobile Browser') {
       this.deviceName = await getDefaultDeviceName();
     }
-
-    // Detect OS theme
-    this.isIOS =
-      /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
     if ('Notification' in window) {
       this.permission = Notification.permission;
@@ -280,6 +277,9 @@ export class WebPushState {
 
       const subJson = sub.toJSON();
 
+      // 确保 E2EE 身份密钥存在并随订阅上报公钥（旧设备重新订阅即补齐密钥）
+      const e2eePublicKey = await ensureIdentityKey();
+
       const result = await deviceApi.subscribeDevice(this.authToken, {
         name: this.deviceName,
         endpoint: sub.endpoint,
@@ -291,6 +291,7 @@ export class WebPushState {
           },
         },
         topics: this.topics,
+        e2eePublicKey,
       });
 
       if (result.code === 'ok') {
@@ -352,7 +353,9 @@ export class WebPushState {
       if (result.code === 'ok') {
         this.devicesList = result.data || [];
         this.checkServerRegistration();
-        const localDevice = this.devicesList.find((device) => device.endpoint === this.localEndpoint);
+        const localDevice = this.devicesList.find(
+          (device) => device.endpoint === this.localEndpoint,
+        );
         if (localDevice?.name === 'My Mobile Browser' && this.deviceName !== localDevice.name) {
           await this.renameDevice(localDevice.id, this.deviceName);
         }
@@ -431,8 +434,37 @@ export class WebPushState {
     try {
       const result = await historyApi.listHistory(this.authToken);
       if (result.code === 'ok') {
-        await replaceNotifications(result.data || []);
-        this.historyList = result.data || [];
+        // E2EE 消息在本地解密后再写入 Dexie；无法解密的保留 🔒 占位
+        const rows = (result.data as any[]) || [];
+        const privateKey = await getIdentityPrivateKey();
+        const decrypted = await Promise.all(
+          rows.map(async (row) => {
+            if (!row.encrypted) return row;
+            try {
+              if (!privateKey) throw new Error('no identity key');
+              const envelope: EncryptedEnvelope = JSON.parse(row.body);
+              const content = JSON.parse(await decryptMessage(envelope, privateKey));
+              return {
+                ...row,
+                title: content.title || '',
+                body: content.body || '',
+                url: content.url || '',
+                encrypted: 0,
+              };
+            } catch (err) {
+              console.error('解密历史消息失败:', err);
+              return {
+                ...row,
+                title: '',
+                body: '🔒 无法在此设备解密该消息',
+                url: '',
+                encrypted: 1,
+              };
+            }
+          }),
+        );
+        await replaceNotifications(decrypted);
+        this.historyList = decrypted;
       }
     } catch (err) {
       console.error('获取消息历史失败:', err);
@@ -444,9 +476,78 @@ export class WebPushState {
 
     this.isSending = true;
     this.sendStatus = { success: false, message: '' };
+    const topic = this.sendTopic || 'default';
 
     try {
-      const result = await pushApi.sendPush(this.authToken, this.sendTopic || 'default', {
+      // ===== E2EE 分支：本地加密后只提交密文 =====
+      if (this.sendEncrypted) {
+        const devicesResult = await deviceApi.listDevices(this.authToken, topic);
+        if (devicesResult.code !== 'ok') {
+          const errorMsg = (devicesResult as any).msg || '未知错误';
+          this.sendStatus = { success: false, message: `❌ 获取设备列表失败: ${errorMsg}` };
+          return;
+        }
+        const recipients = ((devicesResult.data as any[]) || [])
+          .filter((d) => d.e2ee_public_key)
+          .map((d) => ({ deviceId: d.id, publicKeyJwk: d.e2ee_public_key as string }));
+
+        if (recipients.length === 0) {
+          this.sendStatus = {
+            success: false,
+            message:
+              '❌ 该主题下没有支持 E2EE 的设备。请在接收设备上重新点击“注册并允许推送”以生成加密密钥。',
+          };
+          return;
+        }
+
+        const envelope = await encryptMessage(
+          JSON.stringify({
+            title: this.sendTitle || '',
+            body: this.sendBody,
+            url: this.sendUrl || '',
+          }),
+          recipients,
+        );
+
+        // RFC 8291 推送 body ≤ 4096 字节，发送前明确报错而不是静默失败
+        if (
+          !fitsPushLimit(envelope, {
+            topic,
+            priority: this.sendPriority,
+            tags: this.sendTags || '',
+          })
+        ) {
+          this.sendStatus = {
+            success: false,
+            message: '❌ 加密后超出 Web Push 4KB 上限，请缩短正文或标题。',
+          };
+          return;
+        }
+
+        const result = await pushApi.sendEncryptedPush(this.authToken, topic, {
+          epk: envelope.epk,
+          recipients: envelope.recipients,
+          priority: this.sendPriority,
+          tags: this.sendTags || undefined,
+        });
+
+        if (result.code === 'ok') {
+          this.sendStatus = {
+            success: true,
+            message: `🔐 已端到端加密发送给 ${result.data.sent} 台设备。`,
+          };
+          this.sendTitle = '';
+          this.sendBody = '';
+          this.sendUrl = '';
+          this.sendTags = '';
+          await this.fetchHistory();
+        } else {
+          this.sendStatus = { success: false, message: `❌ 发送失败: ${result.msg}` };
+        }
+        return;
+      }
+
+      const result = await pushApi.sendPush(this.authToken, topic, {
         title: this.sendTitle || undefined,
         body: this.sendBody,
         url: this.sendUrl || undefined,
@@ -475,16 +576,24 @@ export class WebPushState {
     }
   }
 
+  async acceptLogin(session: {
+    token: string;
+    refreshToken: string;
+    user: NonNullable<WebPushState['user']>;
+  }) {
+    this.sessionToken = session.token;
+    this.refreshToken = session.refreshToken;
+    this.user = session.user;
+    this.showToast('🎉 登录成功！');
+    await this.refreshData();
+  }
+
   async login(username: string, password: string, turnstileToken?: string) {
     try {
       const result = await authApi.login(username, password, turnstileToken);
       return match(result)
         .with({ code: 'ok' }, async (res) => {
-          this.sessionToken = res.data.token; // JWT，仅用于 API 请求
-          this.refreshToken = res.data.refreshToken;
-          this.user = res.data.user;
-          this.showToast('🎉 登录成功！');
-          await this.refreshData();
+          await this.acceptLogin(res.data);
           return { success: true };
         })
         .otherwise((res) => {
