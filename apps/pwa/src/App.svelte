@@ -15,15 +15,48 @@
 
   const appState = new WebPushState();
 
+  let historyVisit = $state(0);
+
+  function showHistory() {
+    appState.currentTab = 'history';
+    historyVisit++;
+    window.scrollTo(0, 0);
+  }
+
+  function onHashChange() {
+    if (location.hash !== '#history') return;
+    history.replaceState(history.state, '', location.pathname + location.search);
+    showHistory();
+    return true;
+  }
+
   onMount(() => {
+    onHashChange();
     appState.init();
+    function refreshHistory() {
+      void appState.loadHistoryFromDexie().then(() => appState.fetchHistory());
+    }
+    function onNavigation() {
+      if (onHashChange()) refreshHistory();
+    }
+    function onMessage(event: MessageEvent) {
+      if (event.data?.type !== 'OPEN_HISTORY') return;
+      showHistory();
+      refreshHistory();
+    }
+    navigator.serviceWorker?.addEventListener('message', onMessage);
+    window.addEventListener('hashchange', onNavigation);
     function onStorage(event: StorageEvent) {
       if (event.key === 'webpush_session_token' && event.newValue !== appState.sessionToken) {
         window.location.reload();
       }
     }
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('hashchange', onNavigation);
+      navigator.serviceWorker?.removeEventListener('message', onMessage);
+    };
   });
 
   const tabs = [
@@ -86,7 +119,9 @@
     class="mx-auto grid max-w-2xl grid-cols-1 gap-5 px-4 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pt-10"
   >
     <h1 class="text-2xl font-semibold">{active.label}</h1>
-    <active.view {appState} />
+    {#key historyVisit}
+      <active.view {appState} />
+    {/key}
   </main>
 {:else}
   <main class="grid min-h-dvh place-items-center px-4 py-[calc(2rem+env(safe-area-inset-top))]">

@@ -73,7 +73,7 @@
   </label>
   <div class="grid gap-4 sm:grid-cols-2">
     <label>
-      跳转链接<Input type="url" placeholder="https://example.com" bind:value={appState.sendUrl} />
+      跳转链接<Input type="url" placeholder="留空时打开 Airpost 消息历史" bind:value={appState.sendUrl} />
     </label>
     <label>标签<Input placeholder="用逗号分隔多个标签" bind:value={appState.sendTags} /></label>
   </div>

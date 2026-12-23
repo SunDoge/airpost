@@ -28,14 +28,22 @@ if (import.meta.env.DEV) allowlist = [/^\/$/];
 // to allow work offline
 registerRoute(new NavigationRoute(createHandlerBoundToURL('index.html'), { allowlist }));
 
+function showNotification(title: string, options: NotificationOptions = {}) {
+  return self.registration.showNotification(title, {
+    icon: '/pwa-192x192.png',
+    badge: '/notification-badge.png',
+    ...options,
+  });
+}
+
 self.addEventListener('push', (event) => {
-  event.waitUntil(handlePush(event).catch(() => self.registration.showNotification('收到新消息')));
+  event.waitUntil(handlePush(event).catch(() => showNotification('收到新消息')));
 });
 
 async function handlePush(event: PushEvent) {
   const data = event.data?.json();
   const uid = (await db.active.get('session'))?.userId;
-  if (!uid || uid !== data?.owner_id) return self.registration.showNotification('收到新消息');
+  if (!uid || uid !== data?.owner_id) return showNotification('收到新消息');
   let content = data;
   let locked = false;
   if (data.encrypted) {
@@ -67,35 +75,48 @@ async function handlePush(event: PushEvent) {
     await db.notifications.put(record);
     return true;
   });
-  if (!active) return self.registration.showNotification('收到新消息');
-  await self.registration.showNotification(record.title, {
+  if (!active) return showNotification('收到新消息');
+  await showNotification(record.title, {
     body: record.body,
-    icon: '/favicon.svg',
-    badge: '/favicon.svg',
     data: { url: record.url },
     tag: record.id,
   });
 }
 
-// 监听通知点击事件
 self.addEventListener('notificationclick', (event) => {
-  event.notification.close(); // 点击后自动关闭通知
-
-  const targetUrl = event.notification.data?.url;
-  if (!targetUrl) return;
-
-  event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      // 如果已经有相同 URL 的页面打开，则直接聚焦
-      for (const client of clientList) {
-        if (client.url === targetUrl && 'focus' in client) {
-          return (client as WindowClient).focus();
-        }
-      }
-      // 否则打开新窗口
-      if (self.clients.openWindow) {
-        return self.clients.openWindow(targetUrl);
-      }
-    }),
-  );
+  const url = event.notification.data?.url;
+  event.notification.close();
+  event.waitUntil(openNotification(url));
 });
+
+async function openNotification(url: unknown) {
+  if (typeof url === 'string' && /^https?:\/\//i.test(url.trim())) {
+    try {
+      const target = new URL(url.trim());
+      // A successful cross-origin open can resolve to null.
+      await self.clients.openWindow(target.href);
+      return;
+    } catch {
+      // Invalid or rejected links can still be viewed in Airpost.
+    }
+  }
+
+  const history = new URL('#history', self.registration.scope);
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  for (const client of windows) {
+    const page = new URL(client.url);
+    if (
+      page.origin !== history.origin ||
+      ![history.pathname, new URL('index.html', history).pathname].includes(page.pathname)
+    )
+      continue;
+    try {
+      if (!client.focused) await client.focus();
+      client.postMessage({ type: 'OPEN_HISTORY' });
+      return;
+    } catch {
+      // The window may have closed since matchAll().
+    }
+  }
+  await self.clients.openWindow(history.href);
+}
